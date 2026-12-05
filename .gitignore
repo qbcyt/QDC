@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite*
+*.wav
+*.mp3
+*.log
+*.pem
+*.key
+recordings/
+contacts/
+backups/
