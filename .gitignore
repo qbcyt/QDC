@@ -13,3 +13,13 @@ __pycache__/
 recordings/
 contacts/
 backups/
+
+*.env
+*.pcm
+*.csv
+*.jsonl
+*.tgz
+*.tar
+*.gz
+*.bak
+*.pub

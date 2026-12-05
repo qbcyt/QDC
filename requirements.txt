@@ -1,0 +1,2 @@
+websockets==15.0.1
+audioop-lts==0.2.2; python_version >= '3.13'

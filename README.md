@@ -1,6 +1,6 @@
 # QDC — Self-hosted AI phone gateway
 
-**Pre-release source draft; not a deployable gateway.**
+**Experimental component deployment preview; not a complete telephone gateway.**
 
 This draft contains selected existing QDC Python policy components for Chinese-language delivery intent, duplicate-reply suppression, human-handoff prompts, temporary call rules, task parsing and in-band DTMF detection. These are building blocks only; they do not establish live telephone connectivity.
 
@@ -24,4 +24,4 @@ No production credentials, contact lists, call recordings, phone numbers, deploy
 - Run an isolated clean deployment, integration tests and full secret/privacy review.
 - Create a fresh Git repository without inherited production history.
 
-This directory is a staging draft, not a complete or licensed public release.
+The portable realtime bridge and contact gate have installation templates; see [Chinese deployment guide](docs/DEPLOYMENT_CN.md). Use a dedicated test host only. Hardware, production transfer, and real provider integration are not validated. License review remains pending.
