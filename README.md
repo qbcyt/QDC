@@ -25,3 +25,7 @@ No production credentials, contact lists, call recordings, phone numbers, deploy
 - Create a fresh Git repository without inherited production history.
 
 The portable realtime bridge and contact gate have installation templates; see [Chinese deployment guide](docs/DEPLOYMENT_CN.md). Use a dedicated test host only. Hardware, production transfer, and real provider integration are not validated. License review remains pending.
+
+## Relay preview
+
+The loopback AudioSocket relay handles key zero, in-band DTMF, backend closure and bounded failures. The isolated dialplan attempts the human SIP route after a live channel returns from AI. No live Asterisk/SIP transfer has been verified; speech-triggered transfer remains disabled.

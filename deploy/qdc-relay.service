@@ -1,0 +1,19 @@
+[Unit]
+Description=QDC AudioSocket fail-open relay
+After=qdc-voice.service
+[Service]
+Type=simple
+User=qdc
+Group=qdc
+WorkingDirectory=/opt/qdc
+EnvironmentFile=/etc/qdc/relay.env
+ExecStart=/opt/qdc/.venv/bin/python -B /opt/qdc/audio_relay.py
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+[Install]
+WantedBy=multi-user.target

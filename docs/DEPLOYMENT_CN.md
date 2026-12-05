@@ -20,9 +20,13 @@
 
 ## 隔离试验
 
-配置完成后手动启动 qdc-contacts 和 qdc-voice 服务，用 systemctl status 核查。Asterisk 必须已经安装 AudioSocket 和 UUID 模块。deploy/extensions.qdc.example.conf 是单独的测试上下文示例，请手工审核、替换 SIP endpoint，并仅将测试分机关联到测试上下文。
+配置完成后手动启动 qdc-contacts、qdc-voice 和 qdc-relay 服务，用 systemctl status 核查。Asterisk 必须已经安装 AudioSocket 和 UUID 模块。deploy/extensions.qdc.example.conf 是单独的测试上下文示例，请手工审核、替换 SIP endpoint，并仅将测试分机关联到测试上下文。
 
-现阶段没有完整的 AudioSocket 结束原因到人工转接映射，不能把按 0 自动转接视为已交付。陌生号码 AI 路由仅用于实验。停止服务不会恢复任何手工修改的 Asterisk 配置。
+AudioSocket 接入本机中继（默认 19036），中继再连接本机语音桥（默认 5004）。按 0 的协议事件或有效带内 DTMF 结束 AI 中继；后端断开、故障或超时也结束中继。日志仅记原因，不保存号码、录音、转录或会话标识。后端发来的控制帧不被视为真实来电者转接指令。
+
+示例拨号计划使用 TryExec(AudioSocket(...)) 后进入人工 SIP 路由：任何仍存活的通话退出 AI 都尝试人工，包括后端结束和错误，而不是仅限显式按 0。真实 Asterisk/SIP 通道能否继续、能否接通须在隔离环境实测。当前不启用语音识别触发的自动转人工。停止服务不会恢复任何手工修改的 Asterisk 配置。
+
+协议层已覆盖模拟双向音频、按 0、带内 DTMF、后端异常/结束与来电者挂断，但不是实体 SIM 通话验收。
 
 ## 后续发布门槛
 
