@@ -33,3 +33,7 @@ The loopback AudioSocket relay handles key zero, in-band DTMF, backend closure a
 ## SMS and hardware preview
 
 An opt-in inbound SMS validation AGI and SIP MESSAGE template preserve the original Base64 payload. No SMS content storage, outgoing SMS API or cloud forwarding is enabled. See [SMS guide](docs/SMS_CN.md) and [hardware prerequisites](docs/HARDWARE_CN.md). Real modem and SIP client validation remains outstanding.
+
+## Operations preview
+
+Read-only loopback health checks and explicitly invoked metadata-only Bark/Telegram notification adapters are available. They are not wired to production events and do not send SMS contents. See [operations guide](docs/OPERATIONS_CN.md).

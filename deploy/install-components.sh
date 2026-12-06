@@ -11,7 +11,7 @@ python3 -c 'import sys; assert sys.version_info >= (3,10)'
 id qdc >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin qdc
 install -d -m 0755 /opt/qdc
 install -d -o root -g qdc -m 0750 /etc/qdc
-for f in voice_bridge.py voice_config.py voice_policy.py phone_delivery_policy.py contact_gate.py audio_relay.py dtmf_inband.py sms_codec.py requirements.txt; do
+for f in voice_bridge.py voice_config.py voice_policy.py phone_delivery_policy.py contact_gate.py audio_relay.py dtmf_inband.py sms_codec.py qdc_health.py qdc_notify.py requirements.txt; do
     install -m 0644 "$src/$f" "/opt/qdc/$f"
 done
 install -m 0755 "$src/sms_agi.py" /opt/qdc/sms_agi.py

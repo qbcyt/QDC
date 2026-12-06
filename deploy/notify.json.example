@@ -1,0 +1,5 @@
+{
+  "bark": {
+    "push_url": "https://example.invalid/push"
+  }
+}
