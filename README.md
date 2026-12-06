@@ -1,8 +1,52 @@
-# QDC — Self-hosted AI phone gateway
+# QDC — 自建 AI 电话网关 / Self-hosted AI Phone Gateway
 
-**Experimental component deployment preview; not a complete telephone gateway.**
+**将国内实体 SIM 卡的电话和短信能力延伸到有网络的手机。**
 
-This draft contains selected existing QDC Python policy components for Chinese-language delivery intent, duplicate-reply suppression, human-handoff prompts, temporary call rules, task parsing and in-band DTMF detection. These are building blocks only; they do not establish live telephone connectivity.
+**Bring a physical SIM's voice and SMS connectivity to an IP-connected handset.**
+
+> 开发预览 / Development preview — 源码已公开，尚不是完整一键部署产品；许可证审核与真实硬件验收仍在进行。 Source is publicly available; a complete installation, hardware validation and licensing review are pending.
+
+## 为什么做 QDC？
+
+部分海外版 iPhone 无法直接开通中国大陆运营商的手机 eSIM。QDC 的设计思路是把实体 SIM 卡放在自建通信设备上，通过 Asterisk 和 SIP 将电话、短信接入手机；在这个基础上增加 AI 接听与智能路由。它不是 eSIM 破解、写卡工具，也不会修改手机的运营商限制。
+
+## 技术架构 / Architecture
+
+```mermaid
+flowchart TD
+    A["实体 SIM / Cellular network"] --> B["Quectel modem + chan_quectel"]
+    B --> C["Asterisk"]
+    C --> D["FastAGI contact gate"]
+    D -->|Known contact / fallback| E["SIP client"]
+    D -->|Unknown caller| F["AudioSocket relay"]
+    F <--> G["Realtime voice bridge"]
+    G <--> H["Qwen-compatible API"]
+    F -->|DTMF 0 or fault| E
+    B --> I["SMS_BASE64"]
+    I --> J["Validation AGI"]
+    J --> K["SIP MESSAGE"]
+```
+
+以上为目标架构；完整的 SIM、SIP 和云端服务集成仍需实机验收。AI 语音使用第三方云端时会传输通话音频，并非全程离线。
+
+## 当前功能 / Current status
+
+| 组件 | 公开仓库状态 |
+| --- | --- |
+| 联系人分流与异常回退 | 已移植，模拟测试通过 |
+| 实时 AI 语音与 AudioSocket | 已移植，模拟双向音频通过 |
+| 按 0 转人工与故障降级 | 中继测试通过，真实 SIP 待验收 |
+| SMS_BASE64 短信校验 | 已移植，真实 modem 到手机待验收 |
+| Bark / Telegram 通知 | 固定事件手动通知，未接入自动队列 |
+| 健康检查 | 本机 TCP 监听检查 |
+| Debian / systemd | 组件安装模板，完整部署待验收 |
+| 硬件驱动、外呼、SIPIS、备份恢复 | 后续工作 |
+
+## English overview
+
+QDC is a self-hosted cellular-to-IP telephony gateway project motivated by the eSIM compatibility limitations of some international iPhones in mainland China. A physical SIM remains in a modem; Asterisk routes calls to a SIP client or a realtime voice agent. The published preview includes portable routing, AudioSocket, SMS validation, and privacy-minimized notification components. It is not an eSIM unlock or a fully validated turnkey gateway.
+
+Real caller data, credentials, production topology and private configurations are excluded from the public source. The project does not enable recording or external SMS-content forwarding by default. Review applicable telecom, privacy and consent requirements before deployment. Licensing review is pending; public visibility alone is not an open-source license.
 
 ## Local checks
 
