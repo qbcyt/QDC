@@ -29,3 +29,7 @@ The portable realtime bridge and contact gate have installation templates; see [
 ## Relay preview
 
 The loopback AudioSocket relay handles key zero, in-band DTMF, backend closure and bounded failures. The isolated dialplan attempts the human SIP route after a live channel returns from AI. No live Asterisk/SIP transfer has been verified; speech-triggered transfer remains disabled.
+
+## SMS and hardware preview
+
+An opt-in inbound SMS validation AGI and SIP MESSAGE template preserve the original Base64 payload. No SMS content storage, outgoing SMS API or cloud forwarding is enabled. See [SMS guide](docs/SMS_CN.md) and [hardware prerequisites](docs/HARDWARE_CN.md). Real modem and SIP client validation remains outstanding.
