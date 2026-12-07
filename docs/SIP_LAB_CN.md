@@ -27,4 +27,8 @@
 - [AudioSocket](https://docs.asterisk.org/Asterisk_22_Documentation/API_Documentation/Dialplan_Applications/AudioSocket/), [UUID](https://docs.asterisk.org/Asterisk_22_Documentation/API_Documentation/Dialplan_Functions/UUID/), [MessageSend](https://docs.asterisk.org/Asterisk_22_Documentation/API_Documentation/Dialplan_Applications/MessageSend/)
 - [Asterisk CLI Syntax and Help Commands](https://docs.asterisk.org/Operation/Asterisk-Command-Line-Interface/CLI-Syntax-and-Help-Commands/)
 
-本仓库不包含 SIPIS/Groundwire 安装包或生产配置；用户自行获取、授权并配置。
+## 可选 SIPIS 接入
+
+向 Acrobits 获取合适的 SIPIS 授权及对应客户端配置。Groundwire 默认可使用 Acrobits 的 SIPIS 服务器，第三方托管注册意味着 SIPIS 需要该专用 SIP 账号凭据。使用 deploy/pjsip.qdc-sipis.example.conf 建立独立的 TLS/SRTP 端点，并加载其消息拒绝上下文。替换每个模板字段，在防火墙与 PJSIP ACL 同时限制所选网络及地址族，勿沿用 UDP 试验账号或允许公网任意来源注册。根据授权的 SIPIS 实例确认 TLS 证书、NAT、账号与媒体路径，先检查前台/后台注册互换，再验收锁屏唤醒、接听、双向 RTP 和挂机。
+
+真实 SIPIS 登录及注册切换待验收。此配置依赖合法获取的 Acrobits 服务，不含第三方安装包或生产转发代理。参见 [Acrobits SIPIS 安装文档](https://doc.acrobits.net/server-components/sipis/installation/)。

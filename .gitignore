@@ -26,3 +26,9 @@ backups/
 
 *.local.conf
 notify.json
+
+*.age
+.venv/
+contacts.txt
+outbound.json
+tradingview.txt

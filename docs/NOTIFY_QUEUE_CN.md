@@ -20,4 +20,6 @@
 
 ## 尚未完成
 
-本次仅完成手动入队和定时消费框架，不含自动电话/SMS 事件采集、实际生产通知迁移或外部平台真机测试。通知配置、数据库、日志不得纳入 Git。
+自动通知为可选项。测试机将 contacts.env 的 QDC_ENABLE_AGI_NOTIFICATIONS 设为 1，在相关拨号计划里显式启用 /notify/sms_received 与 /notify/missed_call。前者只在短信通过 AGI 校验后调用；后者仅统计人工分机尝试后的 NOANSWER 或 BUSY，不代表全部未接来电。FastAGI 把固定事件写入队列，短信正文和来电号码不会进入队列或外部通知。
+
+真实外部平台送达仍待验收。通知配置、数据库、日志不得纳入 Git。

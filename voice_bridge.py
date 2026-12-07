@@ -164,6 +164,9 @@ class Call:
                             result=await agent_client.dispatch(name,arguments,self.previous_delivery_kind)
                         else:
                             result={'status':'unavailable','route':'tool_limit','reply':None}
+                        if result.get('route') == 'owner_transfer':
+                            LOG.info('owner_rule_transfer_requested')
+                            return
                         if result.get('status')=='matched' and result.get('kind') in ('delivery','takeout','pickup'):
                             self.previous_delivery_kind=result['kind']
                         self.expected_policy_reply=result.get('reply') if result.get('status')=='matched' else None

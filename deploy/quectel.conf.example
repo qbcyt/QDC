@@ -1,0 +1,7 @@
+; Template for chan_quectel versions with the traditional data/audio options.
+; Verify options and voice/audio support in the exact driver checkout.
+[quectel-lab]
+data=/dev/serial/by-id/REPLACE_AT_PORT
+audio=/dev/serial/by-id/REPLACE_AUDIO_PORT
+context=qdc-modem-inbound
+group=1

@@ -1,0 +1,9 @@
+{
+  "username": "qdc-operator",
+  "secret": "<local-generated-AMI-secret>",
+  "port": 5038,
+  "modem": "quectel-lab",
+  "handset": "qdc-handset",
+  "voice_allowlist": [],
+  "sms_allowlist": []
+}

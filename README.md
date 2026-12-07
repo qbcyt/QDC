@@ -37,10 +37,12 @@ flowchart TD
 | 实时 AI 语音与 AudioSocket | 已移植，模拟双向音频通过 |
 | 按 0 转人工与故障降级 | 中继测试通过，真实 SIP 待验收 |
 | SMS_BASE64 短信校验 | 已移植，真实 modem 到手机待验收 |
-| Bark / Telegram 通知 | 固定事件队列及定时消费，未接入生产事件 |
-| 健康检查 | 本机 TCP 监听检查 |
-| Debian / systemd | 组件安装模板，完整部署待验收 |
-| 硬件驱动、外呼、SIPIS、备份恢复 | 后续工作 |
+| Bark / Telegram 通知 | 固定事件队列、可选 FastAGI 事件入口及定时消费 |
+| Quectel 与 SIPIS | 独立驱动构建和 SIPIS TLS 配置，实机待验收 |
+| 外呼、出站短信及 TradingView | 可选本机 AMI 接入，按本地号码白名单配置 |
+| Hermes、Gemini | 机主临时转接入口、固定类别文本备用 |
+| Debian 与恢复 | 组件安装、升级、回滚和加密配置备份 |
+| 生产特有功能 | 自愈、通话记录后台及完整 SIPIS 桥接待迁移 |
 
 ## English overview
 
@@ -60,28 +62,10 @@ Cellular modem / chan_quectel → Asterisk → configurable call routing → SIP
 
 No production credentials, contact lists, call recordings, phone numbers, deployment backups or private network configuration are intentionally included. Do not commit live configuration or user records. Delivery handling is sample policy, not a recommended default; deployment must require explicit opt-in and never disclose verification codes without authorization.
 
-## Release gates
+## 部署与验收 / Deployment and verification
 
-- Match source against the deployed versions without exporting live records.
-- Parameterize and audit the telephony, voice bridge, SIP, SMS, notifications, recording and deployment components.
-- Review third-party licensing and select a license for first-party code before public release.
-- Run an isolated clean deployment, integration tests and full secret/privacy review.
-- Create a fresh Git repository without inherited production history.
-
-The portable realtime bridge and contact gate have installation templates; see [Chinese deployment guide](docs/DEPLOYMENT_CN.md). Use a dedicated test host only. Hardware, production transfer, and real provider integration are not validated. License review remains pending.
-
-## Relay preview
-
-The loopback AudioSocket relay handles key zero, in-band DTMF, backend closure and bounded failures. The isolated dialplan attempts the human SIP route after a live channel returns from AI. No live Asterisk/SIP transfer has been verified; speech-triggered transfer remains disabled.
-
-## SMS and hardware preview
-
-An opt-in inbound SMS validation AGI and SIP MESSAGE template preserve the original Base64 payload. No SMS content storage, outgoing SMS API or cloud forwarding is enabled. See [SMS guide](docs/SMS_CN.md) and [hardware prerequisites](docs/HARDWARE_CN.md). Real modem and SIP client validation remains outstanding.
-
-## Operations preview
-
-Read-only loopback health checks and explicitly invoked metadata-only Bark/Telegram notification adapters are available. An opt-in SQLite outbox supports per-channel retries and deduplication; see [notification queue guide](docs/NOTIFY_QUEUE_CN.md). They are not wired to production events and do not send SMS contents. See [operations guide](docs/OPERATIONS_CN.md).
-
-## Isolated SIP lab
-
-Read-only Asterisk module preflight, private generated PJSIP credentials and a restricted handset echo context are provided; see [SIP lab guide](docs/SIP_LAB_CN.md). The lab permits no cellular dial-out.
+- [Debian 安装、升级及回滚](docs/DEPLOYMENT_CN.md)
+- [Quectel 硬件](docs/HARDWARE_CN.md)、[SIPIS 实验环境](docs/SIP_LAB_CN.md)及[短信路由](docs/SMS_CN.md)
+- [外呼、短信、Hermes、Gemini 与 TradingView](docs/INTEGRATIONS_CN.md)
+- [可选通知队列](docs/NOTIFY_QUEUE_CN.md)和[加密备份](docs/OPERATIONS_CN.md)
+- [实机验收与许可证审核](docs/RELEASE_CHECKS_CN.md)

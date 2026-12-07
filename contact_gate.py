@@ -3,7 +3,11 @@ import os
 import pathlib
 import re
 import socketserver
+import sqlite3
 import stat
+
+import notify_queue
+import qdc_notify
 
 NUMBER=re.compile(r"^\+?[0-9]{7,15}$")
 def normalize(value):
@@ -34,16 +38,37 @@ def decision(caller, path):
     except (OSError,ValueError,UnicodeError,TypeError):
         return 1
 
+NOTIFY_EVENTS = {"notify/sms_received": "sms_received", "notify/missed_call": "missed_call"}
+
+
+def notify_event(event):
+    if os.getenv("QDC_ENABLE_AGI_NOTIFICATIONS") != "1":
+        return False
+    try:
+        config = qdc_notify.read_config("/etc/qdc/notify.json")
+        with notify_queue.database("/var/lib/qdc-notify") as database:
+            notify_queue.enqueue(database, config, event)
+        return True
+    except (OSError, ValueError, RuntimeError, sqlite3.Error):
+        return False
+
+
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         self.connection.settimeout(3)
-        flag=1
-        headers={}
+        variable = "QDC_CONTACT_HUMAN"
+        flag = 1
+        headers = {}
         try:
             for _ in range(100):
                 line=self.rfile.readline(4097)
                 if line in (b"\n",b"\r\n"):
-                    flag=decision(headers.get("agi_callerid"),os.getenv("QDC_CONTACTS_FILE",""))
+                    script = headers.get("agi_network_script", "").lstrip("/")
+                    if script in NOTIFY_EVENTS:
+                        variable = "QDC_EVENT_ENQUEUED"
+                        flag = int(notify_event(NOTIFY_EVENTS[script]))
+                    else:
+                        flag = decision(headers.get("agi_callerid"), os.getenv("QDC_CONTACTS_FILE", ""))
                     break
                 if not line or len(line)>4096:
                     raise ValueError()
@@ -57,7 +82,7 @@ class Handler(socketserver.StreamRequestHandler):
         except (OSError,ValueError,UnicodeError):
             flag=1
         try:
-            self.wfile.write(("SET VARIABLE QDC_CONTACT_HUMAN %d\n"%flag).encode("ascii"))
+            self.wfile.write(f"SET VARIABLE {variable} {flag}\n".encode("ascii"))
             self.wfile.flush()
             self.rfile.readline(4097)
         except OSError:

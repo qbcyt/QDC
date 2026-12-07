@@ -6,6 +6,10 @@
 
 将 SIP 客户端配置指向自己建立的 endpoint，并独立测试 NAT、RTP 双向流量、TLS、注册过期和移动网络切换。SIPIS 或 Groundwire 需用户自行安装及授权，不应重分发商业软件。现有生产路由继续保持不变。
 
-待完成：固定可再现的驱动构建来源、独立 Asterisk 配置与安装脚本，以及真实 SIM / SIP 测试矩阵。不得在未验收前称为完整部署版。
+将已审查的驱动源码独立检出到完整提交 SHA。作为普通用户，使用目标版本 Asterisk 的开发头文件及驱动所需的 autotools、编译器和依赖库，在新的空目录构建：
+
+    sh deploy/build-quectel.sh SOURCE_CHECKOUT APPROVED_COMMIT ASTERISK_VERSION EMPTY_BUILD_DIR
+
+此脚本仅在独立目录构建，不安装、不加载。驱动具体串口、ALSA 设备、固件和许可按上游核对。部署模板见 deploy/quectel.conf.example 和 deploy/extensions.qdc-modem.example.conf。USB 音频版使用上游的 UAC 配置，串口模板只用于匹配的驱动版本。先复核设备权限、模块 ABI 和单次通话，再做短信及长期运行验收。参见 [验收与第三方来源](RELEASE_CHECKS_CN.md)。
 
 可先参考 [隔离 SIP 实验配置](SIP_LAB_CN.md)，验证 Asterisk 模块和 SIP 客户端。驱动来源、硬件安装和实机通话仍未完成验收。

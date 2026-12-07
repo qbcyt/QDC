@@ -8,7 +8,17 @@
 
     sudo sh deploy/install-components.sh
 
-脚本拒绝覆盖已有目录，不启动服务、不改动 Asterisk。若安装中断，请审查残留目录再手动清理；暂不支持自动升级。
+脚本先准备独立代码目录和 Python 虚拟环境，再切换 /opt/qdc。它初始化本地配置但不启动服务、不改动 Asterisk，且会拒绝覆盖已有配置及旧版普通目录安装。
+
+后续升级请先在测试机停止 QDC 定时器和各服务，然后从新版检出目录执行：
+
+    sudo python3 deploy/release.py upgrade LOCAL_RELEASE_NAME
+
+回到先前安装的版本：
+
+    sudo python3 deploy/release.py rollback initial
+
+版本切换保留 /etc/qdc 和本地业务状态。成功后由管理员按原启用情况重启对应服务。旧版普通目录安装应先在新测试机迁移和核验配置，避免覆盖运行中的部署。Debian 容器 CI 只执行组件文件树安装和版本切换，不启动 systemd 或 Asterisk。
 
 ## 本地配置
 

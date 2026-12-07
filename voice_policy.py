@@ -2,7 +2,10 @@
 import json
 import os
 import re
+from pathlib import Path
+import sqlite3
 from phone_delivery_policy import route
+from temporary_phone_rules import match_transfer
 
 TOOL_NAME = "qdc_phone_policy"
 TOOLS = [{"type":"function","function":{"name":TOOL_NAME,
@@ -26,6 +29,13 @@ async def dispatch(name, raw_args, previous=None):
         return result("invalid","invalid")
     if PRIVATE.search(text):
         return result("matched","privacy_refusal","抱歉，我不能提供这些信息。")
+    rules_db = os.getenv("QDC_RULES_DB")
+    if rules_db:
+        try:
+            if match_transfer(text, path=Path(rules_db)) is not None:
+                return result("matched", "owner_transfer")
+        except (OSError, sqlite3.Error):
+            pass
     if os.getenv("QDC_ENABLE_DELIVERY_POLICY","0")=="1":
         item=route(text,previous=previous if previous in ("delivery","takeout","pickup") else None)
         if item:

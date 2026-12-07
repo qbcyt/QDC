@@ -18,8 +18,17 @@
 
     /opt/qdc/.venv/bin/python /opt/qdc/qdc_notify.py service_recovered --config /etc/qdc/notify.json
 
-输出仅包括各目标服务的结果。服务端接受不证明手机实际收到通知。可选持久队列及定时消费见 [通知队列](NOTIFY_QUEUE_CN.md)。当前没有生产事件自动触发或完整短信向外部平台转发。测试仅使用模拟 HTTP 响应，不会真实发送。
+输出仅包括各目标服务的结果。服务端接受不证明手机实际收到通知。可选持久队列及定时消费见 [通知队列](NOTIFY_QUEUE_CN.md)。可选自动事件只在独立部署配置后启用。测试仅使用模拟 HTTP 响应，不会真实发送。
+
+## 加密配置备份
+
+管理员安装 age，生成独立公钥与私钥，将公钥写入收件人文件。私钥应离线保管。保存恢复使用：
+
+    sudo /opt/qdc/.venv/bin/python /opt/qdc/qdc_backup.py save /etc/qdc AGE_RECIPIENTS ENCRYPTED.age
+    /opt/qdc/.venv/bin/python /opt/qdc/qdc_backup.py restore ENCRYPTED.age AGE_IDENTITY NEW_PRIVATE_DIRECTORY
+
+配置快照只读取内置清单中的 QDC 本机配置。加密文件才可复制到自管 NAS 等目标。恢复到新私有目录，由管理员在独立主机审核后安装所需文件和权限。通知队列、短信、录音和 API 日志不纳入备份，也不会在恢复中重放。Asterisk/代理的私有配置和 webhook 状态须由其管理员单独管理。
 
 ## 待完成
 
-实际 SIP / modem 检查、网络恢复及限速、自愈策略、录音授权与保留策略、备份恢复、端到端通知和正式部署验证。
+实际 SIP 和 modem 自愈、网络切换、录音授权与保留策略、端到端通知和整机部署验证。

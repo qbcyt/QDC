@@ -1,37 +1,106 @@
-"""Basic pattern regression scanner, not a complete security audit."""
+"""Check QDC text sources and optional Git history without printing matched values."""
+import argparse
+import ipaddress
 from pathlib import Path
 import re
 import subprocess
 import sys
 
+ROOT = Path(__file__).resolve().parent.parent
 PATTERNS = {
     "numeric address": r"\b(?:\d{1,3}\.){3}\d{1,3}\b",
     "phone-like": r"(?<!\d)(?:\+?\d[ -]?){9,15}(?!\d)",
-    "user path": r"/(?:Users|home)/[^/\s]+",
+    "user path": r"/(?:Users|home)/[^/\s]+|(?<![\w/])/(?:root)/",
     "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
     "credential": r"(?i)\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,})",
+    "Telegram token": r"(?<![\d:])\d{6,12}:[A-Za-z0-9_-]{30,}",
     "mac address": r"(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}",
     "email": r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}",
 }
-def main():
-    root=Path(__file__).resolve().parent.parent
-    names=subprocess.check_output(["git","ls-files","-z"],cwd=root).decode().split("\0")
-    errors=[]
-    for name in filter(None,names):
-        path=root/name
-        if path.is_symlink() or path.suffix in {".db",".sqlite",".sqlite3",".wav",".pcm",".pem",".key",".log",".zip"} or (path.name==".env" or path.suffix==".env"):
-            errors.append((name,"prohibited file"));continue
+V6_CANDIDATE = re.compile(r"(?<![\w:])[\da-fA-F:]*:[\da-fA-F:]*:[\da-fA-F:]+(?![\w:])")
+PROHIBITED_NAMES = {"notify.json", "contacts.txt", "outbound.json", "tradingview.txt"}
+PROHIBITED_SUFFIXES = {
+    ".age", ".bak", ".csv", ".db", ".env", ".gz", ".key", ".log", ".mp3",
+    ".pcm", ".pem", ".pub", ".so", ".sqlite", ".sqlite3", ".tar", ".wav", ".zip",
+}
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def findings(name, data):
+    path = Path(name)
+    if (path.name in PROHIBITED_NAMES or path.suffix in PROHIBITED_SUFFIXES
+            or path.name.startswith(".env") and path.name != ".env.example"
+            or any(part in {"backups", "recordings", "contacts"} for part in path.parts[:-1])):
+        yield "prohibited file"
+    try:
+        text = data.decode("utf-8")
+    except UnicodeError:
+        yield "non-UTF-8 text"
+        return
+    if "\0" in text:
+        yield "binary content"
+    for category, pattern in PATTERNS.items():
+        if re.search(pattern, text):
+            yield category
+    for match in V6_CANDIDATE.finditer(text):
         try:
-            data=path.read_text()
-        except (OSError,UnicodeError):
-            errors.append((name,"non-text or unreadable"));continue
-        for kind,pattern in PATTERNS.items():
-            if re.search(pattern,data):
-                errors.append((name,kind))
-    for name,kind in errors:
-        print(name,kind)
-    print("Privacy pattern scan:",len(errors),"findings")
+            address = ipaddress.IPv6Address(match[0])
+        except ValueError:
+            continue
+        if not address.is_unspecified and not address.is_loopback:
+            yield "IPv6 address"
+            break
+
+
+def names_at(tree):
+    for record in git("ls-tree", "-r", "-z", tree).split(b"\0"):
+        if record:
+            metadata, _, name = record.partition(b"\t")
+            mode, kind, sha = metadata.decode("ascii").split()
+            yield name.decode("utf-8"), mode, kind, sha
+
+
+def scan(history=False, staged=False):
+    errors = set()
+    blobs = {}
+    if history or staged:
+        trees = git("rev-list", "--all").decode("ascii").split() if history else [git("write-tree").decode().strip()]
+        for tree in trees:
+            for name, mode, kind, sha in names_at(tree):
+                if kind != "blob" or mode == "120000":
+                    errors.add((name, "non-regular tree entry"))
+                    continue
+                blobs.setdefault(sha, set()).add(name)
+        for sha, names in blobs.items():
+            data = git("cat-file", "blob", sha)
+            errors.update((name, category) for name in names for category in findings(name, data))
+        print(f"Trees reviewed: {len(trees)}; unique text/blob objects reviewed: {len(blobs)}")
+    else:
+        for name in git("ls-files", "-z").decode("utf-8").split("\0"):
+            if not name:
+                continue
+            path = ROOT / name
+            if path.is_symlink() or not path.is_file():
+                errors.add((name, "non-regular tracked file"))
+                continue
+            errors.update((name, category) for category in findings(name, path.read_bytes()))
+    for name, category in sorted(errors):
+        print(name, category)
+    print(f"Privacy pattern scan: {len(errors)} findings")
     return bool(errors)
 
-if __name__=="__main__":
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--history", action="store_true")
+    mode.add_argument("--staged", action="store_true")
+    args = parser.parse_args()
+    return scan(args.history, args.staged)
+
+
+if __name__ == "__main__":
     sys.exit(main())
