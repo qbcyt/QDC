@@ -2,7 +2,7 @@
 
 | 项目 | 可执行检查 |
 | --- | --- |
-| 组件 | 模拟 AudioSocket、FastAGI、AMI、通知和文本备用，加密备份往返 |
+| 组件 | 模拟 AudioSocket、FastAGI、AMI、通知和文本备用，加密备份往返。本机 SIPIS 注册与事务、恢复保护及合成 CDR／录音后台 |
 | Debian 安装 | GitHub Actions 用全新 Debian 容器执行安装、版本切换和回滚，确认配置保留 |
 | Asterisk 与驱动 | CI 在 Asterisk 22.11.0 对应头文件上构建 QDC 驱动。实际加载、拨号计划解析和 modem 能力另行验收 |
 | 手机与实体 SIM | 独立 PVE 测试机上验证来电、外呼、双向音频、按 0、长通话及 Unicode/多段短信 |

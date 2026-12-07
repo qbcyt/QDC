@@ -1,0 +1,7 @@
+{
+  "modem": "quectel-lab",
+  "call_lock": "/run/qdc-lab/call-admission.lock",
+  "reservation": "/run/qdc-lab/voice-reservation",
+  "usb": null,
+  "adb_reboot": null
+}

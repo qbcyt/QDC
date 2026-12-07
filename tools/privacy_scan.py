@@ -19,7 +19,9 @@ PATTERNS = {
     "email": r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}",
 }
 V6_CANDIDATE = re.compile(r"(?<![\w:])[\da-fA-F:]*:[\da-fA-F:]*:[\da-fA-F:]+(?![\w:])")
-PROHIBITED_NAMES = {"notify.json", "contacts.txt", "outbound.json", "tradingview.txt"}
+PROHIBITED_NAMES = {"notify.json", "contacts.txt", "outbound.json", "tradingview.txt",
+                    "sipis.json", "history.json", "recovery.json", "binding.json",
+                    "register-order.json", "stun-mapping.json"}
 PROHIBITED_SUFFIXES = {
     ".age", ".bak", ".csv", ".db", ".env", ".gz", ".key", ".log", ".mp3",
     ".pcm", ".pem", ".pub", ".so", ".sqlite", ".sqlite3", ".tar", ".wav", ".zip",

@@ -39,6 +39,11 @@ jobs:
           test "$(readlink /opt/qdc)" = /opt/qdc-releases/initial
           grep -qx synthetic-local-config /etc/qdc/voice.env
           test -x /opt/qdc/sms_agi.py
+          for component in sipis_relay qdc_recover qdc_history_web; do
+            /opt/qdc/.venv/bin/python -B "/opt/qdc/$component.py" --help >/dev/null
+          done
+          test -f /opt/qdc/deploy/qdc-history.service.example
+          test ! -e /etc/systemd/system/qdc-history.service
           test -f /etc/systemd/system/qdc-contacts.service
 
   quectel-driver-build:

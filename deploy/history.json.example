@@ -1,0 +1,7 @@
+{
+  "cdr": "/var/log/asterisk/cdr-csv/Master.csv",
+  "context": "qdc-modem-inbound",
+  "timezone": "UTC",
+  "password_file": "/etc/qdc/history.key",
+  "show_numbers": false
+}

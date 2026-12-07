@@ -32,3 +32,9 @@ notify.json
 contacts.txt
 outbound.json
 tradingview.txt
+sipis.json
+history.json
+recovery.json
+binding.json
+register-order.json
+stun-mapping.json

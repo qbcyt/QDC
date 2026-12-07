@@ -1,0 +1,21 @@
+[Unit]
+Description=QDC local call history
+After=network.target
+
+[Service]
+User=qdc
+Group=qdc
+StateDirectory=qdc-history
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/qdc/.venv/bin/python -B /opt/qdc/qdc_history_web.py --config /etc/qdc/history.json
+Restart=on-failure
+RestartSec=5
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

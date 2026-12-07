@@ -1,0 +1,12 @@
+{
+  "listen_v4": ["REPLACE_RELAY_IPV4", 5065],
+  "listen_v6": ["REPLACE_RELAY_IPV6", 5060],
+  "asterisk": ["REPLACE_ASTERISK_IPV4", 45060],
+  "account": "qdc-push-handset",
+  "sipis_sources": ["REPLACE_AUTHORIZED_SIPIS_IPV6_CIDR"],
+  "handset_sources": [],
+  "stun": null,
+  "rtp_interface": null,
+  "rtp_ports": [12000, 12199],
+  "message_queue": false
+}

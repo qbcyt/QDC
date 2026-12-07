@@ -1,0 +1,9 @@
+[Unit]
+Description=QDC bounded recovery observations
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target

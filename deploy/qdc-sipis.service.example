@@ -1,0 +1,21 @@
+[Unit]
+Description=QDC private SIPIS relay lab
+After=network-online.target
+
+[Service]
+User=qdc
+Group=qdc
+StateDirectory=qdc-sipis
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/qdc/.venv/bin/python -B /opt/qdc/sipis_relay.py --listen --config /etc/qdc/sipis.json --state-dir /var/lib/qdc-sipis
+Restart=on-failure
+RestartSec=5
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -42,7 +42,7 @@ flowchart TD
 | 外呼、出站短信及 TradingView | 可选本机 AMI 接入，按本地号码白名单配置 |
 | Hermes、Gemini | 机主临时转接入口、固定类别文本备用 |
 | Debian 与恢复 | 组件安装、升级、回滚和加密配置备份 |
-| 生产特有功能 | 自愈、通话记录后台及完整 SIPIS 桥接待迁移 |
+| 生产组件 | 可配置 SIPIS 中继、有限硬件自愈和私有通话记录后台，待独立实机验收 |
 
 ## English overview
 
@@ -68,4 +68,5 @@ No production credentials, contact lists, call recordings, phone numbers, deploy
 - [Quectel 硬件](docs/HARDWARE_CN.md)、[SIPIS 实验环境](docs/SIP_LAB_CN.md)及[短信路由](docs/SMS_CN.md)
 - [外呼、短信、Hermes、Gemini 与 TradingView](docs/INTEGRATIONS_CN.md)
 - [可选通知队列](docs/NOTIFY_QUEUE_CN.md)和[加密备份](docs/OPERATIONS_CN.md)
+- [SIPIS 中继、硬件自愈和通话记录后台](docs/PRODUCTION_COMPONENTS_CN.md)
 - [实机验收与许可证审核](docs/RELEASE_CHECKS_CN.md)

@@ -1,0 +1,14 @@
+[Unit]
+Description=QDC bounded modem and USB recovery lab
+After=asterisk.service
+
+[Service]
+Type=oneshot
+StateDirectory=qdc-recovery
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/qdc/.venv/bin/python -B /opt/qdc/qdc_recover.py --apply --config /etc/qdc/recovery.json --state-dir /var/lib/qdc-recovery
+SuccessExitStatus=75
+TimeoutStartSec=250
+NoNewPrivileges=true
+PrivateTmp=true

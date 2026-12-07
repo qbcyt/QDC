@@ -21,12 +21,16 @@ OUTBOX = Path("/var/lib/qdc-notify")
 SYSTEMD = Path("/etc/systemd/system")
 UNITS = ("qdc-voice.service", "qdc-contacts.service", "qdc-relay.service",
          "qdc-notify.service", "qdc-notify.timer")
+SAMPLE_UNITS = ("qdc-sipis.service", "qdc-history.service", "qdc-recover.service", "qdc-recover.timer")
+SAMPLE_CONFIGS = ("sipis.json", "history.json", "recovery.json")
 MODULES = (
     "asterisk_preflight.py", "audio_relay.py", "contact_gate.py", "dtmf_inband.py",
     "notify_queue.py", "phone_cloud_fallback.py", "phone_delivery_policy.py",
-    "qdc_backup.py", "qdc_health.py", "qdc_hermes.py", "qdc_notify.py",
+    "qdc_backup.py", "qdc_call_history.py", "qdc_health.py", "qdc_hermes.py",
+    "qdc_history_web.py", "qdc_notify.py", "qdc_private.py", "qdc_recover.py",
     "qdc_outbound.py", "qdc_tradingview.py", "requirements.txt", "sip_setup.py", "sms_agi.py",
-    "sms_codec.py", "temporary_phone_rules.py", "voice_bridge.py", "voice_config.py",
+    "sipis_config.py", "sipis_relay.py", "sms_codec.py", "temporary_phone_rules.py", "voice_bridge.py",
+    "voice_config.py",
     "voice_policy.py",
 )
 LOCAL_ENV = ("voice.env", "contacts.env", "relay.env")
@@ -62,10 +66,11 @@ def activate(release):
 
 
 def ensure_stopped():
+    units = (*UNITS, *(name for name in SAMPLE_UNITS if (SYSTEMD / name).exists()))
     response = subprocess.check_output(["systemctl", "show", "--property=ActiveState", "--value",
-                                        *UNITS], text=True)
+                                        *units], text=True)
     states = response.split()
-    if len(states) != len(UNITS) or set(states) - {"inactive", "failed"}:
+    if len(states) != len(units) or set(states) - {"inactive", "failed"}:
         raise ValueError("stop the QDC services and timer before switching releases")
 
 
@@ -84,6 +89,9 @@ def stage_release(target):
         (target / "deploy").mkdir()
         for name in UNITS:
             copy_file(SOURCE / "deploy" / name, target / "deploy" / name)
+        for name in (*SAMPLE_UNITS, *SAMPLE_CONFIGS):
+            example = name + ".example"
+            copy_file(SOURCE / "deploy" / example, target / "deploy" / example)
         run([sys.executable, "-m", "venv", str(target / ".venv")])
         python = str(target / ".venv" / "bin" / "python")
         run([python, "-m", "pip", "install", "--requirement", str(target / "requirements.txt")])
