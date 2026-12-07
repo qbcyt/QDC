@@ -26,7 +26,6 @@ if [ "$qdc_patch" = yes ]; then
 fi
 [ "$(id -u)" -ne 0 ] || { echo "Build as an unprivileged user" >&2; exit 2; }
 [ "$(git -C "$source_dir" rev-parse --verify HEAD)" = "$revision" ]
-[ -z "$(git -C "$source_dir" status --porcelain --untracked-files=all)" ]
 [ -d "$build_dir" ] && [ ! -L "$build_dir" ] && [ -z "$(ls -A "$build_dir")" ]
 build_dir=$(cd "$build_dir" && pwd)
 if [ -n "$asterisk_headers" ]; then
@@ -35,6 +34,7 @@ fi
 base=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 archive=$(mktemp)
 trap 'rm -f "$archive"' EXIT
+# Use the pinned tree directly; upstream tracks some CRLF blobs.
 git -C "$source_dir" archive -o "$archive" "$revision"
 tar -xf "$archive" -C "$build_dir"
 cd "$build_dir"
