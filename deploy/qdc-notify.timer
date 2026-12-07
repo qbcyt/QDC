@@ -1,0 +1,9 @@
+[Unit]
+Description=Opt-in QDC notification outbox schedule
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=30s
+AccuracySec=5s
+Unit=qdc-notify.service
+[Install]
+WantedBy=timers.target

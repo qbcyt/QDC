@@ -1,0 +1,18 @@
+[Unit]
+Description=QDC metadata-only notification outbox worker
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+User=qdc
+Group=qdc
+WorkingDirectory=/opt/qdc
+StateDirectory=qdc-notify
+StateDirectoryMode=0700
+ExecStart=/opt/qdc/.venv/bin/python -B /opt/qdc/notify_queue.py run-once
+TimeoutStartSec=240
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

@@ -37,7 +37,7 @@ flowchart TD
 | 实时 AI 语音与 AudioSocket | 已移植，模拟双向音频通过 |
 | 按 0 转人工与故障降级 | 中继测试通过，真实 SIP 待验收 |
 | SMS_BASE64 短信校验 | 已移植，真实 modem 到手机待验收 |
-| Bark / Telegram 通知 | 固定事件手动通知，未接入自动队列 |
+| Bark / Telegram 通知 | 固定事件队列及定时消费，未接入生产事件 |
 | 健康检查 | 本机 TCP 监听检查 |
 | Debian / systemd | 组件安装模板，完整部署待验收 |
 | 硬件驱动、外呼、SIPIS、备份恢复 | 后续工作 |
@@ -80,4 +80,8 @@ An opt-in inbound SMS validation AGI and SIP MESSAGE template preserve the origi
 
 ## Operations preview
 
-Read-only loopback health checks and explicitly invoked metadata-only Bark/Telegram notification adapters are available. They are not wired to production events and do not send SMS contents. See [operations guide](docs/OPERATIONS_CN.md).
+Read-only loopback health checks and explicitly invoked metadata-only Bark/Telegram notification adapters are available. An opt-in SQLite outbox supports per-channel retries and deduplication; see [notification queue guide](docs/NOTIFY_QUEUE_CN.md). They are not wired to production events and do not send SMS contents. See [operations guide](docs/OPERATIONS_CN.md).
+
+## Isolated SIP lab
+
+Read-only Asterisk module preflight, private generated PJSIP credentials and a restricted handset echo context are provided; see [SIP lab guide](docs/SIP_LAB_CN.md). The lab permits no cellular dial-out.
