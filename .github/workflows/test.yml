@@ -40,3 +40,31 @@ jobs:
           grep -qx synthetic-local-config /etc/qdc/voice.env
           test -x /opt/qdc/sms_agi.py
           test -f /etc/systemd/system/qdc-contacts.service
+
+  quectel-driver-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends autoconf automake build-essential libasound2-dev libedit-dev libjansson-dev libncurses-dev libsqlite3-dev libssl-dev libxml2-dev uuid-dev
+      - name: Prepare Asterisk 22.11 headers
+        run: |
+          asterisk_dir="$RUNNER_TEMP/qdc-asterisk"
+          git init -q "$asterisk_dir"
+          git -C "$asterisk_dir" fetch --depth=1 https://github.com/asterisk/asterisk.git 874768141f94bc03865cc746eee1c7669e3c46d5
+          git -C "$asterisk_dir" checkout --detach FETCH_HEAD
+          cd "$asterisk_dir"
+          ./configure --without-pjproject-bundled --without-jansson-bundled
+          make include/asterisk/buildopts.h
+      - name: Build QDC driver patch
+        run: |
+          source_dir="$RUNNER_TEMP/qdc-driver-source"
+          build_dir="$RUNNER_TEMP/qdc-driver-build"
+          revision=3d45c7f072131296a7e3c1a4faf5bb18751dbd87
+          git init -q "$source_dir"
+          git -C "$source_dir" fetch --depth=1 https://github.com/IchthysMaranatha/asterisk-chan-quectel.git "$revision"
+          git -C "$source_dir" checkout --detach FETCH_HEAD
+          mkdir "$build_dir"
+          sh deploy/build-quectel.sh --qdc-patch "$source_dir" "$revision" 22.11.0 "$build_dir" "$RUNNER_TEMP/qdc-asterisk/include"
+          readelf --file-header "$build_dir/chan_quectel.so"

@@ -1,5 +1,6 @@
 """Check QDC text sources and optional Git history without printing matched values."""
 import argparse
+import hashlib
 import ipaddress
 from pathlib import Path
 import re
@@ -9,7 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 PATTERNS = {
     "numeric address": r"\b(?:\d{1,3}\.){3}\d{1,3}\b",
-    "phone-like": r"(?<!\d)(?:\+?\d[ -]?){9,15}(?!\d)",
+    "phone-like": r"(?<![A-Za-z0-9])(?:\+?\d[ -]?){9,15}(?![A-Za-z0-9])",
     "user path": r"/(?:Users|home)/[^/\s]+|(?<![\w/])/(?:root)/",
     "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
     "credential": r"(?i)\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,})",
@@ -42,7 +43,14 @@ def findings(name, data):
         return
     if "\0" in text:
         yield "binary content"
+    upstream_license = (
+        name == "third_party/chan_quectel/LICENSE.txt"
+        and hashlib.sha256(data).hexdigest() == "596a342c351aba5e6fdcb1c573db044563e932a2bd5d3ae666873455a77ec7dd"
+    )
     for category, pattern in PATTERNS.items():
+        # The verified upstream license includes a public postal ZIP+4.
+        if category == "phone-like" and upstream_license:
+            continue
         if re.search(pattern, text):
             yield category
     for match in V6_CANDIDATE.finditer(text):

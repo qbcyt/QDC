@@ -1,0 +1,1293 @@
+--- a/at_command.c
++++ b/at_command.c
+@@ -1,0 +2 @@
++#include <limits.h>
+@@ -127,2 +128,2 @@
+-	static const char cmd14[] = "AT+CREG=2\r";
+-	static const char cmd15[] = "AT+CREG?\r";
++	static const char cmd14[] = "AT+CEREG=2\r";
++	static const char cmd15[] = "AT+CEREG?\r";
+@@ -138 +139 @@
+-	static const char cmd22[] = "AT+CPMS=\"SM\",\"SM\",\"SM\"\r";
++	static const char cmd22[] = "AT+CPMS=\"ME\",\"ME\",\"ME\"\r";
+@@ -528,0 +530,2 @@
++        else if (strcmp(CONF_UNIQ(pvt, quec_uac),"1") == 0 && !strcasecmp(pvt->model, "QDC507")) {
++        err = at_fill_generic_cmd(&cmds[cmdsno], "ATD%s;\r", number); }
+@@ -579,0 +583,2 @@
++             else if (strcmp(CONF_UNIQ(pvt, quec_uac),"1") == 0 && !strcasecmp(pvt->model, "QDC507")) {
++                cmd1 = "ATA\r"; }
+@@ -711 +716,3 @@
+-		/* clear SMS index */
++		/* QDC507 can reuse one storage slot (commonly 0) for several SMS
++		 * segments arriving back-to-back. Preserve duplicate +CMTI events
++		 * instead of collapsing them in the inbox bitset. */
+@@ -714,3 +721,5 @@
+-
+-		/* clear this message index from inbox */
+-		sms_inbox_clear(pvt, i);
++		if (pvt->incoming_sms_repeat > 0) {
++			pvt->incoming_sms_repeat--;
++		} else {
++			sms_inbox_clear(pvt, i);
++		}
+@@ -728,0 +738,4 @@
++		if (i == SMS_INDEX_MAX && pvt->sms_recovery_scan) {
++			pvt->sms_recovery_scan = 0;
++			ast_debug(2, "[%s] Multipart SMS recovery scan complete\n", PVT_ID(pvt));
++		}
+@@ -759,0 +773,6 @@
++		if (pvt->incoming_sms_index == (unsigned int) index) {
++			if (pvt->incoming_sms_repeat != UINT_MAX)
++				pvt->incoming_sms_repeat++;
++			ast_debug (2, "[%s] queued repeated SMS index [%d], pending repeats=%u\n",
++			    PVT_ID(pvt), index, pvt->incoming_sms_repeat);
++		}
+@@ -950,0 +970,31 @@
++ * \brief Retry release of one stale QDC507 voice call, then verify with CLCC.
++ * \param cpvt -- cpvt structure still representing the modem call
++ * \param call_idx -- modem call index to release
++ * \return 0 on success
++ *
++ * The CHLD response is intentionally non-fatal: even if QDC507 rejects the
++ * targeted release, the following CLCC remains authoritative and lets the
++ * normal reconciliation path decide whether the call still exists.
++ */
++EXPORT_DEF int at_enqueue_qdc507_hangup_reconcile(struct cpvt* cpvt, int call_idx)
++{
++	int err;
++	at_queue_cmd_t cmds[] = {
++		ATQ_CMD_DECLARE_DYNI(CMD_AT_CHLD_1x),
++		ATQ_CMD_DECLARE_ST(CMD_AT_CLCC, cmd_clcc),
++	};
++
++	err = at_fill_generic_cmd(&cmds[0], cmd_chld1x, call_idx);
++	if (err) {
++		chan_quectel_err = E_UNKNOWN;
++		return -1;
++	}
++
++	if (at_queue_insert(cpvt, cmds, ITEMS_OF(cmds), 1) != 0) {
++		chan_quectel_err = E_QUEUE;
++		return -1;
++	}
++	return 0;
++}
++
++/*!
+--- a/at_command.h
++++ b/at_command.h
+@@ -120,0 +121 @@
++EXPORT_DECL int at_enqueue_qdc507_hangup_reconcile(struct cpvt *cpvt, int call_idx);
+--- a/at_response.c
++++ b/at_response.c
+@@ -168,0 +169,86 @@
++static void finalize_clcc_transaction(struct pvt *pvt)
++{
++	struct cpvt *cpvt;
++	struct cpvt *dead;
++
++	/*
++	 * No +CLCC line before OK means modem currently reports zero calls.
++	 * Mark every local cpvt dead so the cleanup loop below releases them.
++	 */
++	if (!pvt->clcc_seen)
++	{
++		AST_LIST_TRAVERSE(&pvt->chans, cpvt, entry)
++		{
++			CPVT_RESET_FLAGS(cpvt, CALL_FLAG_ALIVE);
++		}
++	}
++
++	/*
++	 * change_channel_state(... RELEASED ...) can call cpvt_free(), which
++	 * removes and frees the cpvt.  Therefore restart traversal after each
++	 * release instead of continuing with an iterator through freed memory.
++	 */
++	for (;;)
++	{
++		dead = NULL;
++
++		AST_LIST_TRAVERSE(&pvt->chans, cpvt, entry)
++		{
++			if (!CPVT_TEST_FLAG(cpvt, CALL_FLAG_ALIVE))
++			{
++				/*
++				 * QDC507 may return CLCC before a newly dialed voice call
++				 * has acquired its real call index.  Preserve that pending
++				 * outbound pseudo-call until the modem reports its voice row.
++				 */
++				if (!strcasecmp(pvt->model, "QDC507") &&
++					cpvt == pvt->last_dialed_cpvt &&
++					cpvt->dir == CALL_DIR_OUTGOING &&
++					cpvt->state == CALL_STATE_INIT &&
++					cpvt->channel)
++				{
++					ast_debug(1,
++						"[%s] preserving pending QDC507 outbound call during CLCC cleanup\n",
++						PVT_ID(pvt));
++					continue;
++				}
++
++				dead = cpvt;
++				break;
++			}
++		}
++
++		if (!dead)
++			break;
++
++		if (pvt->last_dialed_cpvt == dead)
++			pvt->last_dialed_cpvt = NULL;
++
++		change_channel_state(dead, CALL_STATE_RELEASED, 0);
++	}
++
++	pvt->clcc_seen = 0;
++}
++
++static struct cpvt *qdc507_hangup_reconcile_candidate(struct pvt *pvt)
++{
++	struct cpvt *cpvt;
++
++	if (strcasecmp(pvt->model, "QDC507"))
++		return NULL;
++
++	AST_LIST_TRAVERSE(&pvt->chans, cpvt, entry)
++	{
++		if (!cpvt->channel &&
++			CPVT_TEST_FLAG(cpvt, CALL_FLAG_ALIVE) &&
++			CPVT_TEST_FLAG(cpvt, CALL_FLAG_HANGUP_RECONCILE) &&
++			!CPVT_TEST_FLAG(cpvt, CALL_FLAG_HANGUP_RETRY_SENT) &&
++			cpvt->state != CALL_STATE_RELEASED)
++		{
++			return cpvt;
++		}
++	}
++
++	return NULL;
++}
++
+@@ -172,0 +259 @@
++	int qdc507_reconcile_idx = -1;
+@@ -200 +286,0 @@
+-			case CMD_AT_CLCC:
+@@ -203,0 +290,15 @@
++
++			case CMD_AT_CLCC:
++			{
++				struct cpvt *reconcile_cpvt;
++				finalize_clcc_transaction(pvt);
++				reconcile_cpvt = qdc507_hangup_reconcile_candidate(pvt);
++				if (reconcile_cpvt)
++				{
++					qdc507_reconcile_idx = reconcile_cpvt->call_idx;
++					CPVT_SET_FLAGS(reconcile_cpvt, CALL_FLAG_HANGUP_RETRY_SENT);
++				}
++				ast_debug (3, "[%s] %s sent successfully\n",
++					PVT_ID(pvt), at_cmd2str(ecmd->cmd));
++				break;
++			}
+@@ -280,0 +382,3 @@
++					/* Recover SMS segments received while Asterisk/modem initialized. */
++					if (at_poll_sms(pvt) == 0)
++						ast_verb(2, "[%s] Polling stored SMS after initialization\n", PVT_ID(pvt));
+@@ -375,0 +480,5 @@
++				if(ecmd->data && ecmd->length == STRLEN("AT+CLCC\r") &&
++					!strncasecmp(ecmd->data, "AT+CLCC\r", ecmd->length))
++				{
++					finalize_clcc_transaction(pvt);
++				}
+@@ -381,0 +491,19 @@
++		if (qdc507_reconcile_idx >= 0)
++		{
++			struct cpvt *reconcile_cpvt = pvt_find_cpvt(pvt, qdc507_reconcile_idx);
++			if (reconcile_cpvt &&
++				CPVT_TEST_FLAG(reconcile_cpvt, CALL_FLAG_HANGUP_RECONCILE) &&
++				CPVT_TEST_FLAG(reconcile_cpvt, CALL_FLAG_HANGUP_RETRY_SENT))
++			{
++				ast_log(LOG_NOTICE,
++					"[%s] QDC507 stale call idx %d remains after local hangup; issuing one targeted release and CLCC reconciliation\n",
++					PVT_ID(pvt), qdc507_reconcile_idx);
++				if (at_enqueue_qdc507_hangup_reconcile(reconcile_cpvt, qdc507_reconcile_idx))
++				{
++					CPVT_RESET_FLAGS(reconcile_cpvt, CALL_FLAG_HANGUP_RETRY_SENT);
++					ast_log(LOG_ERROR,
++						"[%s] Failed to enqueue QDC507 targeted hangup reconciliation for call idx %d\n",
++						PVT_ID(pvt), qdc507_reconcile_idx);
++				}
++			}
++		}
+@@ -434,0 +563 @@
++				pvt->clcc_seen = 0;
+@@ -489,2 +618,10 @@
+-				ast_debug (1, "[%s] No Quectel voice support\n", PVT_ID(pvt));
+-				pvt->has_voice = 0;
++				if (strcmp(CONF_UNIQ(pvt, quec_uac), "1") == 0
++					&& !strcasecmp(pvt->model, "QDC507")
++					&& pvt->icard && pvt->ocard) {
++					ast_verb(1, "[%s] QDC507 UAC is initialized; using UAC voice capability\n", PVT_ID(pvt));
++					pvt->has_voice = 1;
++				}
++				else {
++					ast_debug(1, "[%s] No Quectel voice support\n", PVT_ID(pvt));
++					pvt->has_voice = 0;
++				}
+@@ -1104 +1241 @@
+-	CPVT_SET_FLAGS(cpvt, CALL_FLAG_NEED_HANGUP);
++	CPVT_SET_FLAGS(cpvt, CALL_FLAG_NEED_HANGUP | CALL_FLAG_ALIVE);
+@@ -1144,4 +1281,12 @@
+-		/* I think man is good until he proves the reverse */
+-		AST_LIST_TRAVERSE(&pvt->chans, cpvt, entry)
+-		{
+-			CPVT_RESET_FLAGS(cpvt, CALL_FLAG_ALIVE);
++		/*
++		 * Start of one AT+CLCC transaction.
++		 * A response may contain more than one +CLCC line, so clear
++		 * CALL_FLAG_ALIVE only once before processing the first line.
++		 */
++		if (!pvt->clcc_seen)
++		{
++			AST_LIST_TRAVERSE(&pvt->chans, cpvt, entry)
++			{
++				CPVT_RESET_FLAGS(cpvt, CALL_FLAG_ALIVE);
++			}
++			pvt->clcc_seen = 1;
+@@ -1158,0 +1304,10 @@
++					if (!cpvt && !strcasecmp(pvt->model, "QDC507") &&
++						dir == CALL_DIR_OUTGOING &&
++						pvt->last_dialed_cpvt && pvt->last_dialed_cpvt->channel &&
++						pvt->last_dialed_cpvt->dir == CALL_DIR_OUTGOING &&
++						pvt->last_dialed_cpvt->state == CALL_STATE_INIT) {
++						cpvt = pvt->last_dialed_cpvt;
++						cpvt->call_idx = call_idx;
++						pvt->last_dialed_cpvt = NULL;
++						ast_debug(1, "[%s] QDC507 CLCC associated outgoing call idx %u\n", PVT_ID(pvt), call_idx);
++					}
+@@ -1178,0 +1334,9 @@
++							}
++							if (!strcasecmp(pvt->model, "QDC507") &&
++									!strcmp(CONF_UNIQ(pvt, quec_uac), "1") &&
++									dir == CALL_DIR_INCOMING &&
++									cpvt->state == CALL_STATE_ACTIVE &&
++									state == CALL_STATE_INCOMING)
++							{
++								/* QDC507 may keep reporting stale INCOMING after answer. */
++								state = CALL_STATE_ACTIVE;
+@@ -1254,2 +1418 @@
+-			/* or -1 ? */
+-			return 0;
++			break;
+@@ -1258 +1421 @@
+-		if(all == held)
++		if(all && all == held)
+@@ -1270,6 +1433,5 @@
+-		/* dead cpvt only here */
+-		AST_LIST_TRAVERSE(&pvt->chans, cpvt, entry)
+-		{
+-			if(!CPVT_TEST_FLAG(cpvt, CALL_FLAG_ALIVE))
+-				change_channel_state(cpvt, CALL_STATE_RELEASED, 0);
+-		}
++		/*
++		 * Do not release dead cpvt objects here.
++		 * Final cleanup is done only when the terminating OK for this
++		 * AT+CLCC transaction is received.
++		 */
+@@ -1505 +1667 @@
+-	char		text_base64[40800];
++	char		text_base64[(((67 * 255 * 4) + 2) / 3 * 4) + 8];
+@@ -1510 +1672 @@
+-	char fullmsg[160 * 255];
++	char fullmsg[(67 * 255 * 4) + 1];
+@@ -1565 +1727 @@
+-					csms_cnt = smsdb_put(pvt->imsi, oa, udh.ref, udh.parts, udh.order, msg, fullmsg);
++					csms_cnt = smsdb_put(pvt->imsi, oa, udh.ref, udh.parts, udh.order, msg, fullmsg, sizeof(fullmsg));
+@@ -1568 +1730 @@
+-						goto receive_as_is;
++						goto receive_next_no_delete;
+@@ -1571,0 +1734,9 @@
++						if (!pvt->sms_recovery_scan) {
++							pvt->sms_recovery_scan = 1;
++							if (at_poll_sms(pvt) != 0) {
++								pvt->sms_recovery_scan = 0;
++								ast_log(LOG_WARNING, "[%s] Could not queue multipart SMS recovery scan\n", PVT_ID(pvt));
++							} else {
++								ast_verb(2, "[%s] Queued multipart SMS recovery scan\n", PVT_ID(pvt));
++							}
++						}
+@@ -1576 +1746,0 @@
+-receive_as_is:
+@@ -1996,0 +2167,19 @@
++}
++
++static int release_pending_qdc507_outgoing(struct pvt* pvt, enum ast_control_frame_type control)
++{
++	struct cpvt *cpvt = pvt->last_dialed_cpvt;
++
++	if (!cpvt || strcasecmp(pvt->model, "QDC507") ||
++		cpvt->dir != CALL_DIR_OUTGOING ||
++		cpvt->state != CALL_STATE_INIT || !cpvt->channel)
++	{
++		return 0;
++	}
++
++	ast_debug(1, "[%s] releasing failed pending QDC507 outbound call\n", PVT_ID(pvt));
++	pvt->last_dialed_cpvt = NULL;
++	CPVT_RESET_FLAGS(cpvt, CALL_FLAG_NEED_HANGUP);
++	queue_control_channel(cpvt, control);
++	change_channel_state(cpvt, CALL_STATE_RELEASED, 0);
++	return 1;
+@@ -2166,0 +2356 @@
++				release_pending_qdc507_outgoing(pvt, AST_CONTROL_BUSY);
+@@ -2171 +2361,2 @@
+-				at_response_busy(pvt, AST_CONTROL_CONGESTION);
++				if (!release_pending_qdc507_outgoing(pvt, AST_CONTROL_CONGESTION))
++					at_response_busy(pvt, AST_CONTROL_CONGESTION);
+@@ -2173,0 +2365,3 @@
++			{
++				struct cpvt *cpvt;
++
+@@ -2176 +2370,51 @@
+-                               return 0;
++				/*
++				 * On QDC507GLEFM21 an incoming ringing/established call
++				 * reliably ends with NO CARRIER, while CEND/DSCI may be
++				 * absent.  Give a real incoming cpvt priority over any stale
++				 * last_dialed_cpvt left by an earlier outgoing attempt.
++				 */
++				if (!strcasecmp(pvt->model, "QDC507"))
++				{
++					AST_LIST_TRAVERSE(&pvt->chans, cpvt, entry)
++					{
++						if (cpvt->dir == CALL_DIR_INCOMING && cpvt->channel &&
++							(cpvt->state == CALL_STATE_INCOMING ||
++							 cpvt->state == CALL_STATE_WAITING ||
++							 cpvt->state == CALL_STATE_ACTIVE))
++						{
++							ast_debug(1,
++								"[%s] QDC507 NO CARRIER releasing incoming call idx %d state '%s'\n",
++								PVT_ID(pvt), cpvt->call_idx, call_state2str(cpvt->state));
++							if (cpvt->state == CALL_STATE_ACTIVE)
++								voice_disable(pvt);
++							CPVT_RESET_FLAGS(cpvt, CALL_FLAG_NEED_HANGUP);
++							change_channel_state(cpvt, CALL_STATE_RELEASED, 0);
++							return 0;
++						}
++					}
++				}
++
++				/*
++				 * Preserve the existing special handling for a QDC507
++				 * outgoing call that failed before the modem assigned a
++				 * real call index.
++				 */
++				if (release_pending_qdc507_outgoing(pvt, AST_CONTROL_CONGESTION))
++					return 0;
++
++				/*
++				 * QDC507GLEFM21 reliably emits NO CARRIER when the remote
++				 * side clears a ringing or established voice call, while
++				 * CEND/DSCI can be absent.  Do not guess which cpvt ended.
++				 * Ask the modem for its authoritative current-call list using
++				 * the driver's native CMD_AT_CLCC path; the terminating OK for
++				 * that transaction runs the normal dead-call reconciliation
++				 * and releases any local cpvt no longer reported by the modem.
++				 */
++				if (!strcasecmp(pvt->model, "QDC507"))
++				{
++					ast_debug(1, "[%s] QDC507 NO CARRIER requesting native CLCC reconciliation\n", PVT_ID(pvt));
++					request_clcc(pvt);
++				}
++				return 0;
++			}
+--- a/at_response.h
++++ b/at_response.h
+@@ -37 +37 @@
+-	_( CREG,        "+CREG",        "+CREG:") \
++	_( CREG,        "+CEREG",       "+CEREG:") \
+--- a/chan_quectel.c
++++ b/chan_quectel.c
+@@ -81,0 +82 @@
++#define QDC507_CLCC_POLL_TIMEOUT 1000
+@@ -95 +96 @@
+-	snd_pcm_uframes_t period_size = PERIOD_FRAMES * 4;
++	snd_pcm_uframes_t period_size = (stream == SND_PCM_STREAM_CAPTURE) ? FRAME_SIZE2 : PERIOD_FRAMES * 4;
+@@ -155 +156 @@
+-		start_threshold = period_size;
++		start_threshold = period_size * 3;
+@@ -422,0 +424 @@
++	pvt->clcc_seen = 0;
+@@ -424,2 +426,2 @@
+-	if (pvt->icard) snd_pcm_close(pvt->icard);
+-	if (pvt->ocard)	snd_pcm_close(pvt->ocard);
++	if (pvt->icard) { snd_pcm_close(pvt->icard); pvt->icard = NULL; }
++	if (pvt->ocard) { snd_pcm_close(pvt->ocard); pvt->ocard = NULL; }
+@@ -478,0 +481,2 @@
++	pvt->incoming_sms_repeat = 0;
++	pvt->sms_recovery_scan = 0;
+@@ -621,6 +624,0 @@
+-	/* Poll first SMS, if any */
+-	if (at_poll_sms(pvt) == 0)
+-	{
+-		ast_debug (1, "[%s] Polling first SMS message\n", PVT_ID(pvt));
+-	}
+-
+@@ -660 +658,6 @@
+-			t = pvt->timeout;
++		{
++			if(pvt->initialized && pvt->dialing && !strcasecmp(pvt->model, "QDC507"))
++				t = QDC507_CLCC_POLL_TIMEOUT;
++			else
++				t = pvt->timeout;
++		}
+@@ -669,0 +673,26 @@
++				if (!strcasecmp(pvt->model, "QDC507") &&
++					(ecmd->cmd == CMD_AT_CHUP || ecmd->cmd == CMD_AT_CHLD_1x))
++				{
++					ast_log(LOG_WARNING,
++						"[%s] timeout waiting '%s' for QDC507 hangup command '%s'; verifying call state with CLCC before device cleanup\n",
++						dev, at_res2str(ecmd->res), at_cmd2str(ecmd->cmd));
++
++					if (ecmd->flags & ATQ_CMD_FLAG_IGNORE)
++					{
++						/* Preserve the following CLCC in the same task. */
++						at_queue_handle_result(pvt, (at_res_t)(ecmd->res + 1));
++						if (at_queue_run(pvt))
++							goto e_cleanup;
++					}
++					else
++					{
++						/* The normal CHUP task is discarded on mismatch; add a fresh CLCC. */
++						at_queue_handle_result(pvt, (at_res_t)(ecmd->res + 1));
++						if (at_enqueue_clcc(&pvt->sys_chan))
++							goto e_cleanup;
++					}
++
++					ast_mutex_unlock (&pvt->lock);
++					continue;
++				}
++
+@@ -673 +702,9 @@
+-			at_enqueue_ping(&pvt->sys_chan);
++			if(pvt->initialized && pvt->dialing && !strcasecmp(pvt->model, "QDC507"))
++			{
++				if(at_enqueue_clcc(&pvt->sys_chan))
++					ast_log(LOG_ERROR, "[%s] Error enqueue QDC507 CLCC polling request\n", dev);
++			}
++			else
++			{
++				at_enqueue_ping(&pvt->sys_chan);
++			}
+@@ -1010,0 +1048,4 @@
++	if (strcmp(CONF_UNIQ(pvt, quec_uac), "1") == 0 && !pvt->a_timer) {
++		pvt->a_timer = ast_timer_open();
++		if (!pvt->a_timer) ast_log(LOG_ERROR, "[%s] UAC TX timer unavailable\n", PVT_ID(pvt));
++	}
+@@ -1659,0 +1701,2 @@
++	pvt->incoming_sms_repeat		= 0;
++		pvt->sms_recovery_scan		= 0;
+--- a/chan_quectel.h
++++ b/chan_quectel.h
+@@ -143,0 +144 @@
++	struct cpvt *uac_owner;
+@@ -191,0 +193,2 @@
++	unsigned int		incoming_sms_repeat;		/*!< duplicate +CMTI notifications for the index currently being read */
++	unsigned int		sms_recovery_scan;		/*!< multipart recovery scan in progress */
+@@ -210,0 +214 @@
++	unsigned int		clcc_seen:1;			/*!< current AT+CLCC transaction returned at least one call line */
+--- a/channel.c
++++ b/channel.c
+@@ -22,0 +23 @@
++#include <time.h>
+@@ -43,0 +45,77 @@
++
++static struct pvt *uac_lock_channel(struct ast_channel *channel, struct cpvt **out)
++{
++	struct pvt *pvt;
++	struct cpvt *item;
++	int busy;
++	if (!gpublic) return NULL;
++	for (;;) {
++		busy = 0;
++		AST_RWLIST_RDLOCK(&gpublic->devices);
++		AST_RWLIST_TRAVERSE(&gpublic->devices, pvt, entry) {
++			if (ast_mutex_trylock(&pvt->lock)) { busy = 1; continue; }
++			AST_LIST_TRAVERSE(&pvt->chans, item, entry) {
++				if (item->channel == channel && item->pvt == pvt && item == ast_channel_tech_pvt(channel)) {
++					*out = item;
++					AST_RWLIST_UNLOCK(&gpublic->devices);
++					return pvt;
++				}
++			}
++			ast_mutex_unlock(&pvt->lock);
++		}
++		AST_RWLIST_UNLOCK(&gpublic->devices);
++		if (!busy) return NULL;
++		CHANNEL_DEADLOCK_AVOIDANCE(channel);
++	}
++}
++
++static int uac_pcm_state(void *pcm)
++{
++	switch (snd_pcm_state(pcm)) {
++	case SND_PCM_STATE_PREPARED: return QDC_PCM_READY;
++	case SND_PCM_STATE_RUNNING: return QDC_PCM_RUNNING;
++	case SND_PCM_STATE_SETUP: return QDC_PCM_SETUP;
++	case SND_PCM_STATE_XRUN: return QDC_PCM_XRUN;
++	case SND_PCM_STATE_SUSPENDED: return QDC_PCM_SUSPENDED;
++	default: return QDC_PCM_OTHER;
++	}
++}
++static long uac_pcm_write(void *pcm, const short *samples, unsigned int count)
++{
++	return snd_pcm_writei(pcm, samples, count);
++}
++static int uac_pcm_prepare(void *pcm) { return snd_pcm_prepare(pcm); }
++static int uac_pcm_resume(void *pcm) { return snd_pcm_resume(pcm); }
++static const struct qdc_pcm_ops uac_pcm_ops = {
++	uac_pcm_state, uac_pcm_write, uac_pcm_prepare, uac_pcm_resume
++};
++
++static int64_t uac_monotonic_us(void)
++{
++	struct timespec now;
++	if (clock_gettime(CLOCK_MONOTONIC, &now) < 0)
++		return -1;
++	return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
++}
++
++/* Duplicate while pvt is locked: returned frames outlive cpvt/DSP buffers. */
++static struct ast_frame *uac_dup_frames(const struct ast_frame *frame)
++{
++	struct ast_frame *head = NULL, *tail = NULL;
++	for (; frame; frame = AST_LIST_NEXT(frame, frame_list)) {
++		struct ast_frame *copy = ast_frdup(frame);
++		if (!copy) {
++			ast_frfree(head);
++			return NULL;
++		}
++		AST_LIST_NEXT(copy, frame_list) = NULL;
++		if (tail)
++			AST_LIST_NEXT(tail, frame_list) = copy;
++		else
++			head = copy;
++		tail = copy;
++	}
++	return head;
++}
++
++
+@@ -318 +396,12 @@
+-                if (strcmp(CONF_UNIQ(pvt, quec_uac),"1") == 0) snd_pcm_drop(pvt->icard);
++                if (strcmp(CONF_UNIQ(pvt, quec_uac),"1") == 0) {
++			cpvt->uac_capture_discarded += cpvt->uac_readpos;
++			cpvt->uac_readpos = 0;
++			cpvt->uac_clock.rebase = 1;
++			qdc_tx_abort(&cpvt->uac_tx);
++			if (pvt->uac_owner == cpvt) {
++				if (pvt->icard) snd_pcm_drop(pvt->icard);
++				if (pvt->ocard) snd_pcm_drop(pvt->ocard);
++				if (pvt->a_timer) ast_timer_set_rate(pvt->a_timer, 0);
++				pvt->uac_owner = NULL;
++			}
++		}
+@@ -339,0 +429,21 @@
++	if (strcmp(CONF_UNIQ(pvt, quec_uac), "1") == 0) {
++		struct cpvt *old = pvt->uac_owner;
++		if (old && old != cpvt) {
++			old->uac_capture_discarded += old->uac_readpos;
++			old->uac_readpos = 0;
++			old->uac_clock.rebase = 1;
++			qdc_tx_abort(&old->uac_tx);
++			if (pvt->ocard) snd_pcm_drop(pvt->ocard);
++			if (pvt->icard) snd_pcm_drop(pvt->icard);
++		}
++		cpvt->uac_capture_discarded += cpvt->uac_readpos;
++		cpvt->uac_readpos = 0;
++		cpvt->uac_clock.rebase = 1;
++		qdc_tx_abort(&cpvt->uac_tx);
++		pvt->uac_owner = cpvt;
++		if (!pvt->icard || snd_pcm_prepare(pvt->icard) < 0 || snd_pcm_start(pvt->icard) < 0) {
++			pvt->uac_owner = NULL;
++			if (cpvt->channel) queue_hangup(cpvt->channel, AST_CAUSE_NORMAL_TEMPORARY_FAILURE);
++			return;
++		}
++	}
+@@ -352,0 +463,2 @@
++				if (strcmp(CONF_UNIQ(pvt, quec_uac), "1") == 0)
++					ast_channel_set_fd(cpvt2->channel, 0, -1);
+@@ -370,4 +482,5 @@
+-	        if ((state != SND_PCM_STATE_PREPARED) && (state != SND_PCM_STATE_RUNNING)) {
+-                snd_pcm_prepare(pvt->icard);
+-                snd_pcm_start(pvt->icard);
+-                                                                                            }
++	        if (state != SND_PCM_STATE_RUNNING) {
++	                if (state != SND_PCM_STATE_PREPARED)
++	                        snd_pcm_prepare(pvt->icard);
++	                snd_pcm_start(pvt->icard);
++	        }
+@@ -386 +499 @@
+-			if (pvt->a_timer && strcmp(CONF_UNIQ(pvt, quec_uac),"1") != 0)
++			if (pvt->a_timer)
+@@ -420 +533 @@
+-			else
++			else {
+@@ -421,0 +535,3 @@
++				if (!strcasecmp(pvt->model, "QDC507"))
++					CPVT_SET_FLAGS(cpvt, CALL_FLAG_HANGUP_RECONCILE);
++			}
+@@ -460,0 +577,12 @@
++		}
++		else if (!strcasecmp(pvt->model, "QDC507") &&
++				!strcmp(CONF_UNIQ(pvt, quec_uac), "1") &&
++				cpvt->state == CALL_STATE_INCOMING)
++		{
++			/*
++			 * QDC507 can keep reporting the inbound call as INCOMING after
++			 * the local side has answered.  The UAC read path only emits
++			 * audio for sound-source states, so promote the local call state
++			 * here after the answer command has been accepted for enqueue.
++			 */
++			change_channel_state(cpvt, CALL_STATE_ACTIVE, 0);
+@@ -680,10 +808,2 @@
+-	if(!cpvt || cpvt->channel != channel || !cpvt->pvt)
+-	{
+-		return f;
+-	}
+-	pvt = cpvt->pvt;
+-
+-	while (ast_mutex_trylock (&pvt->lock))
+-	{
+-		CHANNEL_DEADLOCK_AVOIDANCE (channel);
+-	}
++	pvt = uac_lock_channel(channel, &cpvt);
++	if (!pvt) return &ast_null_frame;
+@@ -825,54 +945,34 @@
+-	static struct ast_frame f;
+-	static short __buf[FRAME_SIZE2 + AST_FRIENDLY_OFFSET / 2];
+-	short *buf;
+-	static int readpos = 0;
+-	static int left = FRAME_SIZE2;
+-	snd_pcm_state_t state;
+-	int r = 0;
+-
+-	f.frametype = AST_FRAME_NULL;
+-	f.subclass.integer = 0;
+-	f.samples = 0;
+-	f.datalen = 0;
+-	f.data.ptr = NULL;
+-	f.offset = 0;
+-	f.src = AST_MODULE;
+-	f.mallocd = 0;
+-	f.delivery.tv_sec = 0;
+-	f.delivery.tv_usec = 0;
+-	state = snd_pcm_state(pvt->icard);
+-	if ((state != SND_PCM_STATE_PREPARED) && (state != SND_PCM_STATE_RUNNING)) {
+-		snd_pcm_prepare(pvt->icard);
+-
+-	}
+-
+-	buf = __buf + AST_FRIENDLY_OFFSET / 2;
+-
+-	r = snd_pcm_readi(pvt->icard, buf + readpos, left);
+-	if (r == -EPIPE) {
+-#if DEBUG
+-		ast_log(LOG_ERROR, "XRUN read\n");
+-#endif
+-		snd_pcm_prepare(pvt->icard);
+-	} else if (r == -ESTRPIPE) {
+-		ast_log(LOG_ERROR, "-ESTRPIPE\n");
+-		snd_pcm_prepare(pvt->icard);
+-	} else if (r < 0) {
+-		ast_log(LOG_ERROR, "Read error: %s\n", snd_strerror(r));
+-	}
+-
+-	/* Return NULL frame on error */
+-	if (r < 0) {
+-		ast_mutex_unlock (&pvt->lock);
+-		return &f;
+-	}
+-	readpos += r;
+-	left -= r;
+-
+-	if (readpos >= FRAME_SIZE2) {
+-		/* A real frame */
+-		readpos = 0;
+-		left = FRAME_SIZE2;
+-#if 0
+-                if (ast_channel_state(channel) != AST_STATE_UP){
+-			/* Don't transmit unless it's up */
++	struct ast_frame *f = &cpvt->a_read_frame;
++	struct ast_frame *uac_owned;
++	snd_pcm_sframes_t available, count;
++	unsigned int left;
++	int64_t mono, stamp;
++	struct timeval wall;
++	int err;
++
++	if (pvt->uac_owner != cpvt || !CPVT_IS_MASTER(cpvt) || !pvt->icard) {
++		ast_mutex_unlock(&pvt->lock);
++		return &ast_null_frame;
++	}
++	if (ast_channel_fdno(channel) == 1) {
++		int result = -1;
++		if (pvt->a_timer && ast_timer_ack(pvt->a_timer, 1) == 0 && pvt->ocard) {
++			int64_t now = uac_monotonic_us();
++			if (now >= 0) result = qdc_tx_tick(&cpvt->uac_tx, &uac_pcm_ops, pvt->ocard, now);
++		}
++		ast_mutex_unlock(&pvt->lock);
++		return result < 0 ? NULL : &ast_null_frame;
++	}
++	mono = uac_monotonic_us();
++	if (mono < 0) {
++		ast_mutex_unlock(&pvt->lock);
++		return NULL;
++	}
++	if (snd_pcm_state(pvt->icard) != SND_PCM_STATE_RUNNING) {
++		cpvt->uac_capture_discarded += cpvt->uac_readpos;
++		cpvt->uac_readpos = 0;
++		cpvt->uac_clock.rebase = 1;
++		err = snd_pcm_prepare(pvt->icard);
++		if (err >= 0) err = snd_pcm_start(pvt->icard);
++		if (err < 0) {
++			++cpvt->uac_capture_errors;
+@@ -880,11 +980,61 @@
+-			return &f;
+-		}
+-#endif
+-		f.frametype = AST_FRAME_VOICE;
+-		f.subclass.format = ast_format_slin;
+-		f.samples = FRAME_SIZE2;
+-		f.datalen = FRAME_SIZE2 * 2;
+-		f.data.ptr = buf;
+-		f.offset = AST_FRIENDLY_OFFSET;
+-		f.src = AST_MODULE;
+-		f.mallocd = 0;
++			return NULL;
++		}
++	}
++	available = snd_pcm_avail_update(pvt->icard);
++	left = FRAME_SIZE2 - cpvt->uac_readpos;
++	if (available < 0) {
++		if (available == -EPIPE || available == -ESTRPIPE) {
++			++cpvt->uac_capture_errors;
++			cpvt->uac_capture_discarded += cpvt->uac_readpos;
++			cpvt->uac_readpos = 0;
++			cpvt->uac_clock.rebase = 1;
++			err = snd_pcm_prepare(pvt->icard);
++			if (err >= 0) err = snd_pcm_start(pvt->icard);
++			ast_mutex_unlock(&pvt->lock);
++			return err < 0 ? NULL : &ast_null_frame;
++		}
++		ast_mutex_unlock(&pvt->lock);
++		return available == -EAGAIN || available == -EINTR ? &ast_null_frame : NULL;
++	}
++	if ((unsigned long)available < left) {
++		ast_mutex_unlock(&pvt->lock);
++		return &ast_null_frame;
++	}
++	count = snd_pcm_readi(pvt->icard, cpvt->uac_capture + cpvt->uac_readpos, left);
++	if (count < 0) {
++		if (count == -EPIPE || count == -ESTRPIPE) {
++			++cpvt->uac_capture_errors;
++			cpvt->uac_capture_discarded += cpvt->uac_readpos;
++			cpvt->uac_readpos = 0;
++			cpvt->uac_clock.rebase = 1;
++			err = snd_pcm_prepare(pvt->icard);
++			if (err >= 0) err = snd_pcm_start(pvt->icard);
++			ast_mutex_unlock(&pvt->lock);
++			return err < 0 ? NULL : &ast_null_frame;
++		}
++		ast_mutex_unlock(&pvt->lock);
++		return count == -EAGAIN || count == -EINTR ? &ast_null_frame : NULL;
++	}
++	if ((unsigned long)count > left) {
++		ast_mutex_unlock(&pvt->lock);
++		return NULL;
++	}
++	cpvt->uac_readpos += count;
++	if (cpvt->uac_readpos < FRAME_SIZE2) {
++		ast_mutex_unlock(&pvt->lock);
++		return &ast_null_frame;
++	}
++	cpvt->uac_readpos = 0;
++	cpvt->uac_capture_samples += FRAME_SIZE2;
++	wall = ast_tvnow();
++	stamp = qdc_media_stamp(&cpvt->uac_clock,
++		(int64_t)wall.tv_sec * 1000000 + wall.tv_usec, mono);
++	memset(f, 0, sizeof(*f));
++	f->frametype = AST_FRAME_VOICE;
++	f->subclass.format = ast_format_slin;
++	f->samples = FRAME_SIZE2;
++	f->datalen = FRAME_SIZE;
++	f->data.ptr = cpvt->uac_capture;
++	f->src = AST_MODULE;
++	f->delivery = ast_tv(stamp / 1000000, stamp % 1000000);
++	{
+@@ -894 +1044 @@
+-			p = ast_dsp_process (channel, pvt->dsp, &f);
++			p = ast_dsp_process (channel, pvt->dsp, f);
+@@ -901,3 +1051,4 @@
+-						ast_mutex_unlock (&pvt->lock);
+-
+-	                                        return p;
++						uac_owned = uac_dup_frames(p);
++					ast_mutex_unlock (&pvt->lock);
++
++	                                        return uac_owned;
+@@ -940,0 +1092 @@
++					uac_owned = uac_dup_frames(p);
+@@ -943,8 +1095,7 @@
+-	                                return p;
+-			}
+-		}
+-	}
+-
+-	ast_mutex_unlock (&pvt->lock);
+-
+-	return &f;
++	                                return uac_owned;
++			}
++		}
++	}
++	uac_owned = uac_dup_frames(f);
++	ast_mutex_unlock(&pvt->lock);
++	return uac_owned;
+@@ -959,0 +1111 @@
++
+@@ -974,3 +1126,4 @@
+-	if(!cpvt || cpvt->channel != channel || !cpvt->pvt)
+-	{
+-		ast_log (LOG_WARNING, "call on unreferenced %s\n", ast_channel_name(channel));
++	pvt = uac_lock_channel(channel, &cpvt);
++	if (!pvt) return -1;
++	if (CPVT_TEST_FLAG(cpvt, CALL_FLAG_BRIDGE_LOOP)) {
++		ast_mutex_unlock(&pvt->lock);
+@@ -979,8 +1131,0 @@
+-
+-	/* TODO: write silence better ? */
+-	/* TODO: check end of bridge loop condition */
+-	/* never write to same device from other channel its possible for call hold or conference */
+-	if(CPVT_TEST_FLAG(cpvt, CALL_FLAG_BRIDGE_LOOP))
+-		return 0;
+-
+-	pvt = cpvt->pvt;
+@@ -995,4 +1139,0 @@
+-	while (ast_mutex_trylock (&pvt->lock))
+-	{
+-		CHANNEL_DEADLOCK_AVOIDANCE (channel);
+-	}
+@@ -1136,50 +1277,27 @@
+-	static char sizbuf[8000];
+-	static int sizpos = 0;
+-	int len = sizpos;
+-	int res = 0;
+-	/* size_t frames = 0; */
+-	snd_pcm_state_t state;
+-
+-
+-	while (ast_mutex_trylock (&pvt->lock))
+-	{
+-		CHANNEL_DEADLOCK_AVOIDANCE (channel);
+-	}
+-	if (f->datalen > sizeof(sizbuf) - sizpos) {
+-		ast_log(LOG_WARNING, "Frame too large\n");
+-		res = -1;
+-	} else {
+-		memcpy(sizbuf + sizpos, f->data.ptr, f->datalen);
+-		len += f->datalen;
+-		state = snd_pcm_state(pvt->ocard);
+-		if (state == SND_PCM_STATE_XRUN)
+-			snd_pcm_prepare(pvt->ocard);
+-		while ((res = snd_pcm_writei(pvt->ocard, sizbuf, len / 2)) == -EAGAIN) {
+-			usleep(1);
+-		}
+-		if (res == -EPIPE) {
+-#if DEBUG
+-			ast_debug(1, "XRUN write\n");
+-#endif
+-			snd_pcm_prepare(pvt->ocard);
+-			while ((res = snd_pcm_writei(pvt->ocard, sizbuf, len / 2)) == -EAGAIN) {
+-				usleep(1);
+-			}
+-			if (res != len / 2) {
+-				ast_log(LOG_ERROR, "Write error: %s\n", snd_strerror(res));
+-				res = -1;
+-			} else if (res < 0) {
+-				ast_log(LOG_ERROR, "Write error %s\n", snd_strerror(res));
+-				res = -1;
+-			}
+-		} else {
+-			if (res == -ESTRPIPE)
+-				ast_log(LOG_ERROR, "You've got some big problems\n");
+-			else if (res < 0)
+-				ast_log(LOG_NOTICE, "Error %d on write\n", res);
+-		}
+-	}
+-
+-	ast_mutex_unlock (&pvt->lock);
+-
+-	return res >= 0 ? 0 : res;
++	int result;
++	int64_t now;
++	cpvt = ast_channel_tech_pvt(channel);
++	if (!cpvt || cpvt->channel != channel || cpvt->pvt != pvt) {
++		ast_mutex_unlock(&pvt->lock);
++		return -1;
++	}
++	if (pvt->uac_owner != cpvt || !CPVT_IS_MASTER(cpvt) || !CPVT_IS_ACTIVE(cpvt)) {
++		ast_mutex_unlock(&pvt->lock);
++		return 0;
++	}
++	if (!pvt->ocard || !pvt->a_timer || f->datalen < 0 || f->datalen > 8000 ||
++		f->datalen % 2 || (f->datalen && !f->data.ptr) || f->samples != f->datalen / 2) {
++		ast_mutex_unlock(&pvt->lock);
++		return -1;
++	}
++	now = uac_monotonic_us();
++	result = now < 0 ? -1 : qdc_tx_enqueue(&cpvt->uac_tx, &uac_pcm_ops,
++		pvt->ocard, f->data.ptr, f->datalen / 2, now);
++	if (result < 0) {
++		ast_log(LOG_ERROR, "[%s] UAC TX failed in=%llu submitted=%llu dropped=%llu pending=%u\n",
++			PVT_ID(pvt), (unsigned long long)cpvt->uac_tx.input,
++			(unsigned long long)cpvt->uac_tx.submitted,
++			(unsigned long long)cpvt->uac_tx.discarded, cpvt->uac_tx.pending);
++	}
++	ast_mutex_unlock(&pvt->lock);
++	return result;
+--- a/cpvt.c
++++ b/cpvt.c
+@@ -9,0 +10 @@
++#include <asterisk/timing.h>
+@@ -84,0 +86,15 @@
++	if (pvt->uac_owner == cpvt) {
++		if (pvt->icard) snd_pcm_drop(pvt->icard);
++		if (pvt->ocard) snd_pcm_drop(pvt->ocard);
++		if (pvt->a_timer) ast_timer_set_rate(pvt->a_timer, 0);
++		pvt->uac_owner = NULL;
++	}
++	qdc_tx_abort(&cpvt->uac_tx);
++	if (strcmp(CONF_UNIQ(pvt, quec_uac), "1") == 0) {
++		ast_log(LOG_NOTICE, "[%s] UAC TX FINAL in=%llu submitted=%llu discarded=%llu pending=%u eagain=%llu xrun=%llu short=%llu overflow=%llu expired=%llu\n",
++			PVT_ID(pvt), (unsigned long long)cpvt->uac_tx.input,
++			(unsigned long long)cpvt->uac_tx.submitted, (unsigned long long)cpvt->uac_tx.discarded,
++			cpvt->uac_tx.pending, (unsigned long long)cpvt->uac_tx.eagain,
++			(unsigned long long)cpvt->uac_tx.xrun, (unsigned long long)cpvt->uac_tx.shorts,
++			(unsigned long long)cpvt->uac_tx.overflow, (unsigned long long)cpvt->uac_tx.expired);
++	}
+--- a/cpvt.h
++++ b/cpvt.h
+@@ -12,0 +13 @@
++#include "qdc_uac.h"
+@@ -45,0 +47,2 @@
++	CALL_FLAG_HANGUP_RECONCILE = 512,			/*!< internal, local channel ended and modem hangup needs CLCC verification */
++	CALL_FLAG_HANGUP_RETRY_SENT = 1024,			/*!< internal, one QDC507 targeted hangup retry already issued */
+@@ -73,0 +77,5 @@
++	struct qdc_tx_queue uac_tx;
++	unsigned int uac_readpos;
++	short uac_capture[FRAME_SIZE2];
++	struct qdc_media_clock uac_clock;
++	uint64_t uac_capture_samples, uac_capture_errors, uac_capture_discarded;
+--- a/smsdb.c
++++ b/smsdb.c
+@@ -313,76 +313,65 @@
+-EXPORT_DEF int smsdb_put(const char *id, const char *addr, int ref, int parts, int order, const char *msg, char *out)
+-{
+-	const char *part;
+-	char fullkey[MAX_DB_FIELD + 1];
+-	int fullkey_len;
+-	int res = 0;
+-	int ttl = CONF_GLOBAL(csms_ttl);
+-
+-	fullkey_len = snprintf(fullkey, sizeof(fullkey), "%s/%s/%d/%d", id, addr, ref, parts);
+-	if (fullkey_len < 0) {
+-		ast_log(LOG_ERROR, "Key length must be less than %zu bytes\n", sizeof(fullkey));
+-		return -1;
+-	}
+-
+-	smsdb_begin_transaction();
+-	if (sqlite3_bind_text(put_message_stmt, 1, fullkey, fullkey_len, SQLITE_STATIC) != SQLITE_OK) {
+-		ast_log(LOG_WARNING, "Couldn't bind key to stmt: %s\n", sqlite3_errmsg(smsdb));
+-		res = -1;
+-	} else if (sqlite3_bind_int(put_message_stmt, 2, order) != SQLITE_OK) {
+-		ast_log(LOG_WARNING, "Couldn't bind order to stmt: %s\n", sqlite3_errmsg(smsdb));
+-		res = -1;
+-	} else if (sqlite3_bind_int(put_message_stmt, 3, ttl) != SQLITE_OK) {
+-		ast_log(LOG_WARNING, "Couldn't bind TTL to stmt: %s\n", sqlite3_errmsg(smsdb));
+-		res = -1;
+-	} else if (sqlite3_bind_text(put_message_stmt, 4, msg, -1, SQLITE_STATIC) != SQLITE_OK) {
+-		ast_log(LOG_WARNING, "Couldn't bind msg to stmt: %s\n", sqlite3_errmsg(smsdb));
+-		res = -1;
+-	} else if (sqlite3_step(put_message_stmt) != SQLITE_DONE) {
+-		ast_log(LOG_WARNING, "Couldn't execute statement: %s\n", sqlite3_errmsg(smsdb));
+-		res = -1;
+-	}
+-
+-	sqlite3_reset(put_message_stmt);
+-
+-	if (sqlite3_bind_text(get_cnt_stmt, 1, fullkey, fullkey_len, SQLITE_STATIC) != SQLITE_OK) {
+-		ast_log(LOG_WARNING, "Couldn't bind key to stmt: %s\n", sqlite3_errmsg(smsdb));
+-		res = -1;
+-	} else if (sqlite3_step(get_cnt_stmt) != SQLITE_ROW) {
+-		ast_debug(1, "Unable to find key '%s'\n", fullkey);
+-		res = -1;
+-	}
+-	res = sqlite3_column_int(get_cnt_stmt, 0);
+-
+-	sqlite3_reset(get_cnt_stmt);
+-
+-	if (res != -1 && res == parts) {
+-		if (sqlite3_bind_text(get_full_message_stmt, 1, fullkey, fullkey_len, SQLITE_STATIC) != SQLITE_OK) {
+-			ast_log(LOG_WARNING, "Couldn't bind key to stmt: %s\n", sqlite3_errmsg(smsdb));
+-			res = -1;
+-		} else while (sqlite3_step(get_full_message_stmt) == SQLITE_ROW) {
+-			part = (const char*)sqlite3_column_text(get_full_message_stmt, 0);
+-			int partlen = sqlite3_column_bytes(get_full_message_stmt, 0);
+-			if (!part) {
+-				ast_log(LOG_WARNING, "Couldn't get value\n");
+-				res = -1;
+-				break;
+-			}
+-			out = stpncpy(out, part, partlen);
+-		}
+-		out[0] = '\0';
+-		sqlite3_reset(get_full_message_stmt);
+-
+-		if (res >= 0) {
+-			if (sqlite3_bind_text(clear_messages_stmt, 1, fullkey, fullkey_len, SQLITE_STATIC) != SQLITE_OK) {
+-				ast_log(LOG_WARNING, "Couldn't bind key to stmt: %s\n", sqlite3_errmsg(smsdb));
+-				res = -1;
+-			} else if (sqlite3_step(clear_messages_stmt) != SQLITE_DONE) {
+-				ast_debug(1, "Unable to find key '%s'; Ignoring\n", fullkey);
+-			}
+-			sqlite3_reset(clear_messages_stmt);
+-		}
+-	}
+-
+-	smsdb_commit_transaction();
+-
+-	return res;
++static int smsdb_purge();
++
++EXPORT_DEF int smsdb_put(const char *id, const char *addr, int ref, int parts, int order, const char *msg, char *out, size_t out_size)
++{
++ char key[MAX_DB_FIELD + 1];
++ int keylen, rc, count = 0;
++ size_t used = 0;
++ sqlite3_stmt *check = NULL;
++ if (!id || !addr || !msg || !out || !out_size || parts < 1 || parts > 255 || order < 1 || order > parts)
++  return -1;
++ out[0] = '\0';
++ keylen = snprintf(key, sizeof(key), "%s/%s/%d/%d", id, addr, ref, parts);
++ if (keylen < 0 || (size_t)keylen >= sizeof(key)) return -1;
++ ast_mutex_lock(&dblock);
++ if (db_execute_sql("BEGIN TRANSACTION", NULL, NULL) != 0) goto fail;
++ if (smsdb_purge() < 0) goto fail;
++ /* A repeated part must be identical. Never overwrite a conflicting fragment. */
++ if (sqlite3_prepare_v2(smsdb, "SELECT message FROM incoming WHERE key=? AND seqorder=?", -1, &check, NULL) != SQLITE_OK) goto fail;
++ if (sqlite3_bind_text(check, 1, key, keylen, SQLITE_STATIC) != SQLITE_OK ||
++     sqlite3_bind_int(check, 2, order) != SQLITE_OK) goto fail;
++ rc = sqlite3_step(check);
++ if (rc == SQLITE_ROW) {
++  const unsigned char *existing = sqlite3_column_text(check, 0);
++  if (!existing || strcmp((const char *)existing, msg)) goto fail;
++ } else if (rc != SQLITE_DONE) goto fail;
++ sqlite3_finalize(check); check = NULL;
++ if (sqlite3_bind_text(put_message_stmt, 1, key, keylen, SQLITE_STATIC) != SQLITE_OK ||
++     sqlite3_bind_int(put_message_stmt, 2, order) != SQLITE_OK ||
++     sqlite3_bind_int(put_message_stmt, 3, CONF_GLOBAL(csms_ttl)) != SQLITE_OK ||
++     sqlite3_bind_text(put_message_stmt, 4, msg, -1, SQLITE_STATIC) != SQLITE_OK ||
++     sqlite3_step(put_message_stmt) != SQLITE_DONE) goto fail;
++ sqlite3_reset(put_message_stmt);
++ if (sqlite3_bind_text(get_cnt_stmt, 1, key, keylen, SQLITE_STATIC) != SQLITE_OK ||
++     sqlite3_step(get_cnt_stmt) != SQLITE_ROW) goto fail;
++ count = sqlite3_column_int(get_cnt_stmt, 0);
++ sqlite3_reset(get_cnt_stmt);
++ if (count > parts) goto fail;
++ if (count == parts) {
++  int expected = 1;
++  if (sqlite3_prepare_v2(smsdb, "SELECT seqorder,message FROM incoming WHERE key=? ORDER BY seqorder", -1, &check, NULL) != SQLITE_OK ||
++      sqlite3_bind_text(check, 1, key, keylen, SQLITE_STATIC) != SQLITE_OK) goto fail;
++  while ((rc = sqlite3_step(check)) == SQLITE_ROW) {
++   const unsigned char *part = sqlite3_column_text(check, 1);
++   int len = sqlite3_column_bytes(check, 1);
++   if (sqlite3_column_int(check, 0) != expected++ || !part || len < 0 ||
++       (size_t)len >= out_size - used) goto fail;
++   memcpy(out + used, part, (size_t)len); used += (size_t)len;
++  }
++  if (rc != SQLITE_DONE || expected != parts + 1) goto fail;
++  out[used] = '\0';
++  sqlite3_finalize(check); check = NULL;
++  if (sqlite3_bind_text(clear_messages_stmt, 1, key, keylen, SQLITE_STATIC) != SQLITE_OK ||
++      sqlite3_step(clear_messages_stmt) != SQLITE_DONE) goto fail;
++  sqlite3_reset(clear_messages_stmt);
++ }
++ if (db_execute_sql("COMMIT", NULL, NULL) != 0) goto fail;
++ ast_mutex_unlock(&dblock);
++ return count;
++fail:
++ if (check) sqlite3_finalize(check);
++ sqlite3_reset(put_message_stmt); sqlite3_reset(get_cnt_stmt);
++ sqlite3_reset(clear_messages_stmt);
++ smsdb_rollback_transaction(); out[0] = '\0';
++ ast_log(LOG_ERROR, "SMS multipart persistence/assembly failed; retain modem message\n");
++ return -1;
+--- a/smsdb.h
++++ b/smsdb.h
+@@ -15 +15 @@
+-EXPORT_DECL int smsdb_put(const char *id, const char *addr, int ref, int parts, int order, const char *msg, char *out);
++EXPORT_DECL int smsdb_put(const char *id, const char *addr, int ref, int parts, int order, const char *msg, char *out, size_t out_size);
+--- /dev/null
++++ b/qdc_uac.h
+@@ -0,0 +1,152 @@
++#ifndef QDC_UAC_H
++#define QDC_UAC_H
++#include <stdint.h>
++#include <string.h>
++#include <errno.h>
++#define QDC_UAC_FRAME_SAMPLES 160U
++#define QDC_UAC_FRAME_US INT64_C(20000)
++struct qdc_media_clock {
++	int initialized;
++	int rebase;
++	int64_t wall_base_us, mono_base_us, next_us;
++};
++/* Wall time is sampled only once; gaps use monotonic time within this call. */
++static inline int64_t qdc_media_stamp(struct qdc_media_clock *c,
++	int64_t wall_us, int64_t mono_us)
++{
++	int64_t stamp;
++	if (!c->initialized) {
++		c->wall_base_us = wall_us / 1000 * 1000;
++		if (c->wall_base_us == 0)
++			c->wall_base_us = 1000;
++		c->mono_base_us = mono_us;
++		c->next_us = 0;
++		c->initialized = 1;
++	}
++	if (c->rebase) {
++		int64_t elapsed = mono_us - c->mono_base_us;
++		if (elapsed > c->next_us)
++			c->next_us = ((elapsed + QDC_UAC_FRAME_US - 1) /
++				QDC_UAC_FRAME_US) * QDC_UAC_FRAME_US;
++		c->rebase = 0;
++	}
++	stamp = c->wall_base_us + c->next_us;
++	c->next_us += QDC_UAC_FRAME_US;
++	return stamp;
++}
++#define QDC_TX_CAPACITY 320U
++#define QDC_TX_MAX_WAIT_US INT64_C(40000)
++enum qdc_pcm_state { QDC_PCM_READY, QDC_PCM_RUNNING, QDC_PCM_SETUP,
++	QDC_PCM_XRUN, QDC_PCM_SUSPENDED, QDC_PCM_OTHER };
++struct qdc_pcm_ops {
++	int (*state)(void *);
++	long (*write)(void *, const short *, unsigned int);
++	int (*prepare)(void *);
++	int (*resume)(void *);
++};
++struct qdc_tx_queue {
++	short pcm[QDC_TX_CAPACITY];
++	unsigned int pending;
++	int failed;
++	int64_t oldest_us;
++	uint64_t input, submitted, discarded;
++	uint64_t eagain, xrun, shorts, overflow, expired, recoveries;
++};
++static inline void qdc_tx_abort(struct qdc_tx_queue *q)
++{
++	q->discarded += q->pending;
++	q->pending = 0;
++	q->oldest_us = 0;
++}
++static inline int qdc_tx_fail(struct qdc_tx_queue *q)
++{
++	qdc_tx_abort(q);
++	q->failed = 1;
++	return -1;
++}
++/* Caller holds pvt->lock. Budgets bound syscall count, not device response time. */
++static inline int qdc_tx_pump(struct qdc_tx_queue *q, const struct qdc_pcm_ops *ops,
++	void *pcm, int64_t now, unsigned int *budget, unsigned int *recoveries)
++{
++	if (q->failed) return -1;
++	if (q->pending && (now < q->oldest_us || now - q->oldest_us >= QDC_TX_MAX_WAIT_US)) {
++		++q->expired;
++		return qdc_tx_fail(q);
++	}
++	while (q->pending && *budget) {
++		int state = ops->state(pcm);
++		long n;
++		--*budget;
++		if (state == QDC_PCM_XRUN || state == QDC_PCM_SETUP || state == QDC_PCM_SUSPENDED) {
++			int result;
++			if ((*recoveries)++) return qdc_tx_fail(q);
++			++q->recoveries;
++			if (state == QDC_PCM_XRUN) ++q->xrun;
++			if (state == QDC_PCM_SUSPENDED) {
++				result = ops->resume(pcm);
++				if (result == -EAGAIN) { ++q->eagain; return 0; }
++				if (result < 0) result = ops->prepare(pcm);
++			} else result = ops->prepare(pcm);
++			if (result < 0) return qdc_tx_fail(q);
++		}
++		n = ops->write(pcm, q->pcm, q->pending);
++		if (n == -EAGAIN) { ++q->eagain; return 0; }
++		if (n == -EINTR) continue;
++		if (n == -EPIPE || n == -ESTRPIPE) {
++			int result;
++			if ((*recoveries)++) return qdc_tx_fail(q);
++			++q->recoveries;
++			if (n == -EPIPE) {
++				++q->xrun;
++				result = ops->prepare(pcm);
++			} else {
++				result = ops->resume(pcm);
++				if (result == -EAGAIN) { ++q->eagain; return 0; }
++				if (result < 0) result = ops->prepare(pcm);
++			}
++			if (result < 0) return qdc_tx_fail(q);
++			continue;
++		}
++		if (n < 0 || (unsigned long)n > q->pending) return qdc_tx_fail(q);
++		if (!n) return 0;
++		if ((unsigned int)n < q->pending) ++q->shorts;
++		q->pending -= n;
++		q->submitted += n;
++		memmove(q->pcm, q->pcm + n, q->pending * sizeof(short));
++		if (!q->pending) q->oldest_us = 0;
++	}
++	return 0;
++}
++static inline int qdc_tx_tick(struct qdc_tx_queue *q, const struct qdc_pcm_ops *ops,
++	void *pcm, int64_t now)
++{
++	unsigned int budget = 4, recoveries = 0;
++	return qdc_tx_pump(q, ops, pcm, now, &budget, &recoveries);
++}
++static inline int qdc_tx_enqueue(struct qdc_tx_queue *q, const struct qdc_pcm_ops *ops,
++	void *pcm, const void *data, unsigned int samples, int64_t now)
++{
++	const unsigned char *bytes = data;
++	unsigned int remaining = samples, budget = 32, recoveries = 0;
++	int result;
++	if (q->failed) return -1;
++	q->input += samples;
++	result = qdc_tx_pump(q, ops, pcm, now, &budget, &recoveries);
++	while (result == 0 && remaining) {
++		unsigned int room = QDC_TX_CAPACITY - q->pending;
++		unsigned int chunk = remaining < room ? remaining : room;
++		if (!room || !budget) { ++q->overflow; result = -1; break; }
++		if (!q->pending) q->oldest_us = now;
++		memcpy(q->pcm + q->pending, bytes, chunk * sizeof(short));
++		q->pending += chunk;
++		remaining -= chunk;
++		bytes += chunk * sizeof(short);
++		result = qdc_tx_pump(q, ops, pcm, now, &budget, &recoveries);
++	}
++	if (result < 0) {
++		q->discarded += remaining;
++		return qdc_tx_fail(q);
++	}
++	return 0;
++}
++#endif

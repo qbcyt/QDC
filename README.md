@@ -38,7 +38,7 @@ flowchart TD
 | 按 0 转人工与故障降级 | 中继测试通过，真实 SIP 待验收 |
 | SMS_BASE64 短信校验 | 已移植，真实 modem 到手机待验收 |
 | Bark / Telegram 通知 | 固定事件队列、可选 FastAGI 事件入口及定时消费 |
-| Quectel 与 SIPIS | 独立驱动构建和 SIPIS TLS 配置，实机待验收 |
+| Quectel 与 SIPIS | Quectel GPLv2 补丁、独立构建及 SIPIS TLS 配置，实机待验收 |
 | 外呼、出站短信及 TradingView | 可选本机 AMI 接入，按本地号码白名单配置 |
 | Hermes、Gemini | 机主临时转接入口、固定类别文本备用 |
 | Debian 与恢复 | 组件安装、升级、回滚和加密配置备份 |
