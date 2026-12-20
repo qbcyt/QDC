@@ -10,6 +10,11 @@ import urllib.request
 import urllib.parse
 
 EVENTS={
+    "ai_answer":"QDC: AI answered",
+    "human_answer":"QDC: human answered",
+    "ai_transfer":"QDC: human transfer connected",
+    "ai_transfer_failed":"QDC: human transfer did not connect",
+    "owner_takeover":"QDC: owner takeover completed",
     "missed_call":"QDC: missed call",
     "sms_received":"QDC: SMS received",
     "service_unavailable":"QDC: service unavailable",

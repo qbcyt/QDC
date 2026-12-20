@@ -8,6 +8,8 @@
 
 [版本更新 / Changelog](CHANGELOG.md) · 2026-12-20 开发预览版新增可选的 IPv4 STUN 备用节点确认。
 
+[生产差异审计与 9900 启用指南](docs/PARITY_CN.md) · [历史修复](CHANGELOG.md)
+
 ## 为什么做 QDC？
 
 部分海外版 iPhone 无法直接开通中国大陆运营商的手机 eSIM。QDC 的设计思路是把实体 SIM 卡放在自建通信设备上，通过 Asterisk 和 SIP 将电话、短信接入手机；在这个基础上增加 AI 接听与智能路由。它不是 eSIM 破解、写卡工具，也不会修改手机的运营商限制。
@@ -38,6 +40,8 @@ flowchart TD
 | 联系人分流与异常回退 | 已移植，模拟测试通过 |
 | 实时 AI 语音与 AudioSocket | 已移植，模拟双向音频通过 |
 | 按 0 转人工与故障降级 | 中继测试通过，真实 SIP 待验收 |
+| 机主拨 9900 主动接管 | 可选单线路拨号计划，真实接管待验收 |
+| 映射健康告警与录音保留 | 可选本机检查和清理工具，默认不发送、不删除 |
 | SMS_BASE64 短信校验 | 已移植，真实 modem 到手机待验收 |
 | Bark / Telegram 通知 | 固定事件队列、可选 FastAGI 事件入口及定时消费 |
 | Quectel 与 SIPIS | Quectel GPLv2 补丁、独立构建及 SIPIS TLS 配置，实机待验收 |

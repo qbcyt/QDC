@@ -13,7 +13,7 @@ UID = re.compile(r"[0-9]{8,15}\.[0-9]{1,8}")
 NUMBER = re.compile(r"\+?[0-9]{3,22}")
 MAX_CDR_BYTES = 16 * 1024 * 1024
 MAX_RECORDING_BYTES = 120 * 1024 * 1024
-LABELS = {"AI_ANSWER": "AI 接听", "HUMAN_ANSWER": "人工接听",
+LABELS = {"OWNER_TAKEOVER": "机主主动接管", "AI_ANSWER": "AI 接听", "HUMAN_ANSWER": "人工接听",
           "AI_TRANSFER": "AI 转人工", "AI_TRANSFER_FAILED": "AI 转人工未接通"}
 
 

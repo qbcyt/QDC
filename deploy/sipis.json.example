@@ -6,6 +6,7 @@
   "sipis_sources": ["REPLACE_AUTHORIZED_SIPIS_IPV6_CIDR"],
   "handset_sources": [],
   "stun": null,
+  "stun_backup": null,
   "rtp_interface": null,
   "rtp_ports": [12000, 12199],
   "message_queue": false

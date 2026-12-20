@@ -17,6 +17,14 @@ ROOT=pathlib.Path(__file__).resolve().parent
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 import voice_config as config
+from human_transfer_intent import wants_transfer
+
+
+def spoken_handoff(event):
+    return (os.getenv("QDC_SPOKEN_HANDOFF") == "1"
+            and event.get("type") == "conversation.item.input_audio_transcription.completed"
+            and wants_transfer(event.get("transcript")))
+
 import voice_policy as agent_client
 
 LOG=logging.getLogger('qdc-qwen-9004')
@@ -125,6 +133,9 @@ class Call:
         async for raw in self.ws:
             data=json.loads(raw)
             tp=data.get('type')
+            if spoken_handoff(data):
+                LOG.info('caller_requested_handoff')
+                return
             if tp=='session.updated':
                 self.ready.set()
                 LOG.info('session_ready t_s=%.3f',time.monotonic()-self.started)

@@ -1,3 +1,4 @@
+import ipaddress
 import unittest
 from unittest.mock import patch
 
@@ -5,24 +6,29 @@ import sipis_relay as relay
 from sipis_config import from_dict
 
 
+# Synthetic loopback endpoints. These tests never send network traffic.
+LOCAL = str(ipaddress.IPv4Address(0x7f000001))
+LOCAL6 = str(ipaddress.IPv6Address(1))
+
+
 class BackupTest(unittest.TestCase):
-    config = dict(listen_v4=["192.0.2.1", 5060], listen_v6=["2001:db8::1", 5060],
-                  asterisk=["127.0.0.1", 5060], account="test",
-                  sipis_sources=["2001:db8::2/128"], stun=["192.0.2.2", 3478])
+    config = dict(listen_v4=[LOCAL, 5060], listen_v6=[LOCAL6, 5060],
+                  asterisk=[LOCAL, 5061], account="test",
+                  sipis_sources=[LOCAL6 + "/128"], stun=[LOCAL, 3478])
 
     def test_config(self):
         self.assertIsNone(from_dict(self.config).stun_backup)
         with self.assertRaises(ValueError):
             from_dict(dict(self.config, stun_backup=self.config["stun"]))
         with self.assertRaises(ValueError):
-            from_dict(dict(self.config, stun=None, stun_backup=["192.0.2.3", 3478]))
-        self.assertEqual(from_dict(dict(self.config, stun_backup=["192.0.2.3", 3478])).stun_backup,
-                         ("192.0.2.3", 3478))
+            from_dict(dict(self.config, stun=None, stun_backup=[LOCAL, 3479]))
+        self.assertEqual(from_dict(dict(self.config, stun_backup=[LOCAL, 3479])).stun_backup,
+                         (LOCAL, 3479))
 
     def test_timeout_and_confirmation(self):
-        primary = dict(name="active", addr=("192.0.2.2", 3478))
-        backup = dict(name="backup", addr=("192.0.2.3", 3478))
-        mapping = ("198.51.100.2", 5000)
+        primary = dict(name="active", addr=(LOCAL, 3478))
+        backup = dict(name="backup", addr=(LOCAL, 3479))
+        mapping = (LOCAL, 5000)
         for previous, peer, expected in [(mapping, backup, True), (None, backup, False),
                                          ((mapping[0], 5001), backup, False), (mapping, primary, False)]:
             with self.subTest(previous=previous, peer=peer), patch.multiple(

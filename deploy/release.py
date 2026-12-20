@@ -31,7 +31,8 @@ MODULES = (
     "qdc_outbound.py", "qdc_tradingview.py", "requirements.txt", "sip_setup.py", "sms_agi.py",
     "sipis_config.py", "sipis_relay.py", "sms_codec.py", "temporary_phone_rules.py", "voice_bridge.py",
     "voice_config.py",
-    "voice_policy.py",
+    "human_transfer_intent.py", "phone_handoff_offer.py", "phone_dialogue_guard.py",
+    "voice_policy.py", "qdc_watch.py", "qdc_recordings.py",
 )
 LOCAL_ENV = ("voice.env", "contacts.env", "relay.env")
 VALID_RELEASE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}")
@@ -87,6 +88,9 @@ def stage_release(target):
         for name in MODULES:
             copy_file(SOURCE / name, target / name, 0o755 if name == "sms_agi.py" else 0o644)
         (target / "deploy").mkdir()
+        for suffix in ("", "-handset", "-modem", "-operator", "-sipis", "-sms", "-owner"):
+            sample = SOURCE / "deploy" / f"extensions.qdc{suffix}.example.conf"
+            copy_file(sample, target / "deploy" / sample.name)
         for name in UNITS:
             copy_file(SOURCE / "deploy" / name, target / "deploy" / name)
         for name in (*SAMPLE_UNITS, *SAMPLE_CONFIGS):
