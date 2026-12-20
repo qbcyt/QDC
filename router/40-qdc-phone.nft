@@ -1,0 +1,2 @@
+set qdc_acrobits4 { type ipv4_addr; flags timeout; timeout 1d; }
+set qdc_acrobits6 { type ipv6_addr; flags timeout; timeout 1d; }

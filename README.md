@@ -10,6 +10,8 @@
 
 [生产差异审计与 9900 启用指南](docs/PARITY_CN.md) · [历史修复](CHANGELOG.md)
 
+[Zero-VPS 路由器配套程序与部署指南](router/README.md) · 动态 DNS、IPv6 防火墙和 Wi-Fi 推送直连。
+
 ## 为什么做 QDC？
 
 部分海外版 iPhone 无法直接开通中国大陆运营商的手机 eSIM。QDC 的设计思路是把实体 SIM 卡放在自建通信设备上，通过 Asterisk 和 SIP 将电话、短信接入手机；在这个基础上增加 AI 接听与智能路由。它不是 eSIM 破解、写卡工具，也不会修改手机的运营商限制。

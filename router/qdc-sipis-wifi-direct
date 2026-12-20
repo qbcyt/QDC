@@ -1,0 +1,25 @@
+#!/bin/sh
+. /usr/libexec/qdc507-router-common.sh
+PHONE_MAC=$(field phone_mac)
+VM_MAC=$(field bridge_mac)
+for mac in "$PHONE_MAC" "$VM_MAC"; do
+ printf '%s\n' "$mac" | grep -Eq '^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$' || exit 65
+done
+FAKE4=$(field fake4)
+FAKE6=$(field fake6)
+printf '%s\n' "$FAKE4" | grep -Eq '^([0-9]{1,3}[.]){3}[0-9]{1,3}/[1-9][0-9]?$' || exit 65
+printf '%s\n' "$FAKE6" | grep -Eq '^[a-fA-F0-9:]+/[1-9][0-9]{0,2}$' || exit 65
+VERDICT=return
+rule openclash qdc_sipis_wifi_direct "ether saddr $PHONE_MAC ip daddr != $FAKE4 tcp dport 4998" optional
+rule openclash_mangle qdc_sipis_wifi_direct "ether saddr $PHONE_MAC ip daddr != $FAKE4 meta l4proto { tcp, udp } th dport 4998" optional
+rule openclash_mangle_v6 qdc_sipis_wifi_direct "ether saddr $PHONE_MAC ip6 daddr != $FAKE6 meta l4proto { tcp, udp } th dport 4998" optional
+for chain in dstnat openclash_dns_redirect; do
+ rule "$chain" qdc_vm_dns_direct "ether saddr $VM_MAC meta l4proto { tcp, udp } th dport 53" optional
+done
+for chain in openclash openclash_mangle openclash_mangle_v6; do
+ rule "$chain" qdc_vm_network_direct "ether saddr $VM_MAC" optional
+ rule "$chain" qdc_phone_acrobits4 "ether saddr $PHONE_MAC ip daddr @qdc_acrobits4" optional
+ rule "$chain" qdc_phone_acrobits6 "ether saddr $PHONE_MAC ip6 daddr @qdc_acrobits6" optional
+ rule "$chain" qdc_phone_apns_direct_v2 "ether saddr $PHONE_MAC tcp dport 5223" optional
+done
+finish

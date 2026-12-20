@@ -1,0 +1,7 @@
+#!/bin/sh
+. /usr/libexec/qdc507-router-common.sh
+VERDICT='jump accept_to_lan'
+rule forward_wan zero_vps_phone_in "ip6 daddr $ALT6 udp dport 5060 limit rate 30/second burst 60 packets" required
+VERDICT=return
+rule openclash_mangle_v6 zero_vps_phone_direct "ip6 saddr $ALT6 meta l4proto udp" optional
+finish

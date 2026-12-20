@@ -1,0 +1,88 @@
+#!/bin/sh
+. /usr/libexec/qdc507-config.sh
+[ "$#" -le 2 ] || exit 64
+case "$*" in
+ ''|--print|--dry-run) mode=--print;;
+ --apply) mode=--apply;;
+ '--apply --force') mode=--force;;
+ *) exit 64;;
+esac
+lock_job "$state_dir/dns.lock"
+zone=$(field zone)
+host=$(field host)
+push=$(field push_host)
+for label in "$zone" "$host" "$push"; do
+ printf '%s\n' "$label" | grep -Eq '^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)*$' || exit 65
+done
+[ "$host" != "$push" ] || exit 65
+ttl=600
+cache=$state_dir/dns.cache
+v4=$(fetch bridge-v4.json) || exit 75
+v6=$(fetch bridge-v6.json) || exit 75
+readval() { printf '%s' "$1" | jsonfilter -e "@.$2" 2>/dev/null; }
+ip4=$(readval "$v4" ip)
+port=$(readval "$v4" port)
+stamp=$(readval "$v4" verified_at) || stamp=$(readval "$v4" updated)
+ip6=$(readval "$v6" ipv6)
+printf '%s\n' "$ip4" | awk -F '[.]' 'NF!=4 || NR!=1 || $1<1 || $1>=224 {exit 1}
+ {for(i=1;i<=4;i++)if($i!~/^[0-9]+$/ || length($i)>3 || $i>255)exit 1}' || exit 65
+case "$port" in ''|*[!0-9]*) exit 65;; esac
+case "$stamp" in ''|*[!0-9]*) exit 65;; esac
+case "$ip6" in ''|*[!a-fA-F0-9:]*) exit 65;; esac
+[ "$port" -ge 1 ] && [ "$port" -le 65535 ] || exit 65
+topology "$ip6" >/dev/null || exit 75
+now=$(date +%s)
+[ "$stamp" -le "$now" ] && [ "$stamp" -ge "$((now-90))" ] || exit 75
+fingerprint=$(printf '%s\n' "$zone" "$host" "$push" "$ip4" "$port" "$ip6" "$ttl" | sha256sum | cut -d' ' -f1)
+if [ "$mode" = --apply ] && check_private_file "$cache"; then
+ if read -r saved last < "$cache" && [ "$saved" = "$fingerprint" ] &&
+    [ "$last" -le "$now" ] && [ "$last" -gt "$((now-21600))" ]; then exit 0; fi
+fi
+if [ "$mode" != --print ]; then
+ case "$zone" in invalid|*.invalid) exit 65;; esac
+ id=$(field api_key)
+ secret=$(field secret_key)
+fi
+post() {
+ # Credentials stay in the request body. No redirect, curlrc or verbose errors.
+ printf '{"apikey":"%s","secretapikey":"%s"%s}' "$id" "$secret" "$2" |
+ curl -q -fsS --connect-timeout 4 --max-time 15 -X POST -H 'Content-Type: application/json' \
+  --data-binary @- "https://api.porkbun.com/api/json/v3/$1" 2>/dev/null
+}
+sync_record() {
+ kind=$1; name=$2; content=$3; priority=$4
+ if [ "$mode" = --print ]; then printf 'plan %s %s\n' "$kind" "$5"; return 0; fi
+ response=$(post "dns/retrieveByNameType/$zone/$kind/$name" '') || return 75
+ [ "$(readval "$response" status)" = SUCCESS ] || return 75
+ records=$(readval "$response" records) || return 75
+ case "$records" in *'['*']'*) ;; *) return 75;; esac
+ ids=$(readval "$response" 'records[*].id' || true)
+ count=$(printf '%s\n' "$ids" | awk 'NF {n++} END {print n+0}')
+ [ "$count" -le 1 ] || return 65
+ extra=$(printf ',"content":"%s","ttl":"%s"' "$content" "$ttl")
+ if [ -n "$priority" ]; then extra="$extra,\"prio\":\"$priority\""; fi
+ if [ "$count" = 0 ]; then
+  [ "$(printf '%s' "$records" | tr -d '[:space:]')" = '[]' ] || return 75
+  path="dns/create/$zone"
+  extra="$extra,\"name\":\"$name\",\"type\":\"$kind\""
+ else
+  current=$(readval "$response" 'records[0].content') || return 75
+  lifetime=$(readval "$response" 'records[0].ttl') || return 75
+  if [ "$current" = "$content" ] && [ "$lifetime" = "$ttl" ]; then
+   if [ -z "$priority" ] || [ "$(readval "$response" 'records[0].prio')" = "$priority" ]; then return 0; fi
+  fi
+  path="dns/editByNameType/$zone/$kind/$name"
+ fi
+ result=$(post "$path" "$extra") || return 75
+ [ "$(readval "$result" status)" = SUCCESS ] || return 75
+}
+sync_record A "$host" "$ip4" '' foreground
+sync_record SRV "_sip._udp.$host" "0 $port $host.$zone" 0 foreground
+sync_record AAAA "$push" "$ip6" '' push
+sync_record SRV "_sip._udp.$push" "0 5060 $push.$zone" 0 push
+if [ "$mode" != --print ]; then
+ tmp=$(mktemp "$state_dir/cache.XXXXXX")
+ printf '%s %s\n' "$fingerprint" "$now" > "$tmp"
+ mv "$tmp" "$cache"
+ logger -t qdc-router "DNS sync complete"
+fi

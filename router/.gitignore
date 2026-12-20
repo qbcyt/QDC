@@ -1,0 +1,13 @@
+*
+!.gitignore
+!README.md
+!qdc-router.json.example
+!dnsmasq.conf.example
+!40-qdc-phone.nft
+!qdc507-config.sh
+!qdc507-router-common.sh
+!qdc507-topology.awk
+!zero-vps-phone-dns-sync
+!zero-vps-phone-fw-sync
+!qdc-sipis-wifi-direct
+!test_router.py

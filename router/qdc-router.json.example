@@ -1,0 +1,14 @@
+{
+  "zone": "example.invalid",
+  "host": "phone",
+  "push_host": "push.phone",
+  "state_base": "http://REPLACE_LAN_HOST:18081",
+  "lan_interface": "br-lan",
+  "bridge_suffix": "REPLACE_LAST_EIGHT_HEX_DIGITS",
+  "phone_mac": "REPLACE_HANDSET_MAC",
+  "bridge_mac": "REPLACE_GATEWAY_MAC",
+  "fake4": "REPLACE_FAKE_IPV4_CIDR",
+  "fake6": "REPLACE_FAKE_IPV6_CIDR",
+  "api_key": "REPLACE_API_KEY",
+  "secret_key": "REPLACE_SECRET_KEY"
+}

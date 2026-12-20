@@ -1,5 +1,11 @@
 # QDC 更新记录 / Changelog
 
+## 2026-12-20 · Zero-VPS 路由器配套程序
+
+- 补齐公网 A、AAAA、动态 SIP SRV 更新，IPv6 防火墙同步及 OpenClash 推送直连。包含共享脚本、地址校验、nft 集合和 dnsmasq 配置示例。
+- 域名、地址、设备标识和 API 凭据均从路由器本机读取。默认仅预览，部署定时任务须显式使用 --apply。
+- 通过离线模拟测试，未对生产 DNS 或防火墙执行发布测试。详见[部署、测试和回退](router/README.md)。
+
 ## 2026-12-20 · 分流 DNS 启动修复
 
 - 修复旧分机移除 media_address 后 DNS 服务持续退出、SIP 域名查询超时的问题。改用指定传输段的 external_signaling_address，核对 external_signaling_port 与 SRV 端口一致。缺失、重复、非公网地址或端口不符时拒绝启动。
