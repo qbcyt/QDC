@@ -50,6 +50,10 @@ def configure(config, state_dir):
     global CONFIG, ALT6, V6_LISTEN, V4_LISTEN, ASTERISK, LAN_IP, LOCAL_CONTACT
     global STATE_FILE, REGISTER_ORDER_FILE, BRIDGE_V4_STATE, MESSAGE_DB
     global MESSAGE_ADMISSION_GUARD, BRIDGE_STUN_ACTIVE
+    global BRIDGE_STUN_BACKUP, BRIDGE_STUN_OBSERVE
+    BRIDGE_STUN_BACKUP = ({"name": "backup", "addr": config.stun_backup, "publish": False}
+                          if config.stun_backup else None)
+    BRIDGE_STUN_OBSERVE = [BRIDGE_STUN_BACKUP] if BRIDGE_STUN_BACKUP else []
     CONFIG = config
     V4_LISTEN, V6_LISTEN, ASTERISK = config.listen_v4, config.listen_v6, config.asterisk
     LAN_IP, ALT6 = V4_LISTEN[0], V6_LISTEN[0]
@@ -397,6 +401,7 @@ dialog_route_meta={}
 invite_transactions={}
 invite_by_downstream_branch={}
 bridge_v4_public=None
+BRIDGE_STUN_BACKUP=None
 BRIDGE_STUN_OBSERVE=[]
 STUN_TX_TOTAL_TIMEOUT=5.0
 STUN_RETRY_SCHEDULE=(0.0,0.5,1.5,3.5)
@@ -1809,6 +1814,11 @@ def service_stun_transactions():
         if (item['role']=='active' and item['generation']==stun_generation
                 and item['target_name']==BRIDGE_STUN_ACTIVE['name']):
             note_active_transaction_failure('transaction-timeout')
+            if BRIDGE_STUN_BACKUP:
+                try:
+                    new_stun_transaction(BRIDGE_STUN_BACKUP,'confirm')
+                except (OSError, RuntimeError):
+                    log_event('BRIDGE_STUN_CONFIRM_ERROR')
 
 
 def accept_stun_response(data,addr):
@@ -1841,6 +1851,24 @@ def accept_stun_response(data,addr):
     target=stun_target_by_name(item['target_name'])
     if not target:
         log_event('BRIDGE_STUN_DROP_UNKNOWN_TARGET_FROM')
+        return True
+
+    if item['role']=='confirm':
+        # Only the primary may establish or change the advertised mapping.
+        with lock:
+            if (target is not BRIDGE_STUN_BACKUP or not stun_active_failures
+                    or mapped != stun_active_mapping):
+                log_event('BRIDGE_STUN_CONFIRM_REJECT')
+                return True
+        try:
+            save_bridge_v4_state(mapped,target)
+        except (OSError, ValueError, TypeError):
+            log_event('BRIDGE_STUN_STATE_WRITE_ERROR')
+            return True
+        with lock:
+            stun_active_last_success=now
+            stun_active_failures=0
+        log_event('BRIDGE_STUN_CONFIRMED')
         return True
 
     if item['role']=='active':

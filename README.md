@@ -6,6 +6,8 @@
 
 > 开发预览 / Development preview — 源码已公开，尚不是完整一键部署产品；许可证审核与真实硬件验收仍在进行。 Source is publicly available; a complete installation, hardware validation and licensing review are pending.
 
+[版本更新 / Changelog](CHANGELOG.md) · 2026-12-20 开发预览版新增可选的 IPv4 STUN 备用节点确认。
+
 ## 为什么做 QDC？
 
 部分海外版 iPhone 无法直接开通中国大陆运营商的手机 eSIM。QDC 的设计思路是把实体 SIM 卡放在自建通信设备上，通过 Asterisk 和 SIP 将电话、短信接入手机；在这个基础上增加 AI 接听与智能路由。它不是 eSIM 破解、写卡工具，也不会修改手机的运营商限制。

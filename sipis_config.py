@@ -20,6 +20,7 @@ class Config:
     rtp_interface: str | None
     rtp_ports: tuple
     message_queue: bool
+    stun_backup: tuple | None = None
 
 
 def address(value, family):
@@ -53,7 +54,7 @@ def networks(values, family):
 
 def from_dict(data):
     required = {"listen_v4", "listen_v6", "asterisk", "account", "sipis_sources"}
-    allowed = required | {"handset_sources", "advertise_contact", "stun", "rtp_interface", "rtp_ports", "message_queue"}
+    allowed = required | {"handset_sources", "advertise_contact", "stun", "stun_backup", "rtp_interface", "rtp_ports", "message_queue"}
     if not isinstance(data, dict) or data.keys() - allowed or required - data.keys():
         raise ValueError("invalid relay configuration fields")
     listen_v4 = endpoint(data["listen_v4"], 4)
@@ -73,6 +74,9 @@ def from_dict(data):
     if ":" in contact:
         port(int(contact.rsplit(":", 1)[1]))
     stun = endpoint(data["stun"], 4) if data.get("stun") is not None else None
+    backup = endpoint(data["stun_backup"], 4) if data.get("stun_backup") is not None else None
+    if backup and (not stun or backup in (stun, listen_v4, asterisk)):
+        raise ValueError("STUN backup requires a distinct primary and separate endpoint")
     if stun in (listen_v4, asterisk):
         raise ValueError("STUN must use a separate endpoint")
     interface = data.get("rtp_interface")
@@ -87,7 +91,7 @@ def from_dict(data):
     if type(queue) is not bool:
         raise ValueError("message_queue must be boolean")
     return Config(listen_v4, (*listen_v6, 0, 0), asterisk, account, sources, handsets,
-                  contact, stun, interface, tuple(rtp_ports), queue)
+                  contact, stun, interface, tuple(rtp_ports), queue, backup)
 
 
 def load(path):
