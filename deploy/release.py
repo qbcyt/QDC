@@ -21,7 +21,7 @@ OUTBOX = Path("/var/lib/qdc-notify")
 SYSTEMD = Path("/etc/systemd/system")
 UNITS = ("qdc-voice.service", "qdc-contacts.service", "qdc-relay.service",
          "qdc-notify.service", "qdc-notify.timer")
-SAMPLE_UNITS = ("qdc-sipis.service", "qdc-history.service", "qdc-recover.service", "qdc-recover.timer")
+SAMPLE_UNITS = ("qdc-sip-splitdns.service", "qdc-sipis.service", "qdc-history.service", "qdc-recover.service", "qdc-recover.timer")
 SAMPLE_CONFIGS = ("sipis.json", "history.json", "recovery.json")
 MODULES = (
     "asterisk_preflight.py", "audio_relay.py", "contact_gate.py", "dtmf_inband.py",
@@ -32,7 +32,7 @@ MODULES = (
     "sipis_config.py", "sipis_relay.py", "sms_codec.py", "temporary_phone_rules.py", "voice_bridge.py",
     "voice_config.py",
     "human_transfer_intent.py", "phone_handoff_offer.py", "phone_dialogue_guard.py",
-    "voice_policy.py", "qdc_watch.py", "qdc_recordings.py",
+    "qdc_splitdns.py", "voice_policy.py", "qdc_watch.py", "qdc_recordings.py",
 )
 LOCAL_ENV = ("voice.env", "contacts.env", "relay.env")
 VALID_RELEASE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}")

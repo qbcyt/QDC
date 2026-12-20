@@ -10,7 +10,7 @@
 | 直连优先、推送回退 | 新增 qdc-direct-first | 使用明确配置的两个端点，不移植现场 IP 匹配规则 |
 | SIPIS 注册、消息队列、IPv4 映射 | sipis_relay、sipis_config | 备用确认仅限信令；双向 RTP、移动网切换待测 |
 | 健康检查、恢复通知 | 新增 qdc_watch、已有 notify_queue | 覆盖映射和指定 systemd 服务；缺少现场 IPv6 绑定、SIP 防护、设备细粒度检查 |
-| 分流 DNS、隧道、状态同步 | 可检查分流 DNS 服务状态 | 发现现场分流 DNS 缺少媒体地址而反复重启，未修复。无证据认定为 STUN 根因。专有网络配置、隧道修复和状态发布未移植 |
+| 分流 DNS、隧道、状态同步 | 新增可选分流 DNS 与重试退避 | 已修复依赖旧分机媒体地址导致的启动失败。无证据认定为 STUN 根因。专有网络配置、隧道修复和状态发布未移植 |
 | USB 串口、幽灵呼叫、断连与供电恢复 | Quectel 补丁、qdc_recover | 已有有限恢复；设备校准、供电控制、厂商命令与现场守护程序不同 |
 | 通话分类、记录后台、检索与回放 | contact_gate 路由写入、qdc_call_history、qdc_history_web | 只关联本机 ID。机主接管仅在桥接返回成功且执行到结果分支时标记，提前挂机可能缺失 |
 | 录音、保留与转写 | 新增 qdc_recordings | 仅管理已结束的录音；未启用自动录音、原始转写写入及清理 |
@@ -42,3 +42,22 @@ python qdc_recordings.py --directory CLOSED_WAV_DIR --days DAYS --max-mib CAP --
 ## 复核
 
 运行 python -m unittest discover -v、python tools/privacy_scan.py --staged 和 git diff --cached --check。历史扫描曾命中文档及 test_stun_backup.py 中的保留示例地址。保留扫描规则并逐项复核。公开迁移不包含现场日志、真实端点、注册记录、私有数据库、密钥或媒体。
+
+## Split DNS
+
+仅用于可信 Tailscale 网络。示例服务默认不启用。先在隔离机确认 qdc 账号能读取 Tailscale 状态，且只有授权设备可通过隧道访问 TCP 和 UDP 53。不要向公网开放。重试退避示例使用线上 systemd 257 的配置，安装前检查本机支持情况。
+
+在 /etc/qdc/splitdns.env 设置下列变量。只在本机替换占位符，环境文件由 root 持有且权限 0600。
+
+```ini
+QDC_SIP_NAME=sip.example.invalid
+QDC_SIP_PORT=45060
+QDC_TRANSPORT=transport-udp
+QDC_TRANSPORT_FILE=/etc/qdc/sip-transport.conf
+QDC_LAN_CIDR=LAN_HOST_WITH_PREFIX
+QDC_LAN_INTERFACE=LAN_INTERFACE
+```
+
+QDC_LAN_CIDR 使用服务器内网主机地址加前缀长度。传输文件只提供指定的 PJSIP 传输段及 external_signaling_address、external_signaling_port 两项，建议由部署程序从生效配置生成，只授予 qdc 组读取该文件的权限。不要复制认证段。解析器不展开 include、模板或变量。公网信令地址与端口必须和 Asterisk 运行值一致，变更后重新生成并重启该组件。
+
+安装组件后将 deploy/qdc-sip-splitdns.service.example 复制为同名 .service 单元并重新加载 systemd。启动后先直接查询服务的 Tailscale 地址，核对 SIP 主机 A、_sip._udp 的 SRV、TCP 查询及无关域名拒绝，再仅为该 SIP 域名启用分流。服务本机自测固定返回内网地址，外地手机需另测。回退先撤销该域名的分流指向，确认替代解析正常后再停用服务。
