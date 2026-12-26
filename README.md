@@ -4,7 +4,7 @@
 
 **Bring a physical SIM's voice and SMS connectivity to an IP-connected handset.**
 
-> 开发预览 / Development preview — 源码已公开，尚不是完整一键部署产品；许可证审核与真实硬件验收仍在进行。 Source is publicly available; a complete installation, hardware validation and licensing review are pending.
+> 开发预览 / Development preview — 源码已公开，尚不是完整一键部署产品；真实硬件验收仍在进行。 Source is publicly available; full installation and hardware validation are pending.
 
 [版本更新 / Changelog](CHANGELOG.md) · 2026-12-20 开发预览版新增可选的 IPv4 STUN 备用节点确认。
 
@@ -56,7 +56,13 @@ flowchart TD
 
 QDC is a self-hosted cellular-to-IP telephony gateway project motivated by the eSIM compatibility limitations of some international iPhones in mainland China. A physical SIM remains in a modem; Asterisk routes calls to a SIP client or a realtime voice agent. The published preview includes portable routing, AudioSocket, SMS validation, and privacy-minimized notification components. It is not an eSIM unlock or a fully validated turnkey gateway.
 
-Real caller data, credentials, production topology and private configurations are excluded from the public source. The project does not enable recording or external SMS-content forwarding by default. Review applicable telecom, privacy and consent requirements before deployment. Licensing review is pending; public visibility alone is not an open-source license.
+Real caller data, credentials, production topology and private configurations are excluded from the public source. The project does not enable recording or external SMS-content forwarding by default. Review applicable telecom, privacy and consent requirements before deployment.
+
+## 许可证 / License
+
+QDC 自编代码和文档采用 [MIT 许可证](LICENSE)。[chan_quectel 驱动补丁](third_party/chan_quectel/README.md)适用 [GPLv2](third_party/chan_quectel/LICENSE.txt)。其他第三方软件和服务遵循各自的许可条款。
+
+Original QDC code and documentation are licensed under the [MIT License](LICENSE). The chan_quectel driver patch remains under [GPLv2](third_party/chan_quectel/LICENSE.txt). Other third-party software and services retain their own terms.
 
 ## Local checks
 
@@ -77,4 +83,4 @@ No production credentials, contact lists, call recordings, phone numbers, deploy
 - [外呼、短信、Hermes、Gemini 与 TradingView](docs/INTEGRATIONS_CN.md)
 - [可选通知队列](docs/NOTIFY_QUEUE_CN.md)和[加密备份](docs/OPERATIONS_CN.md)
 - [SIPIS 中继、硬件自愈和通话记录后台](docs/PRODUCTION_COMPONENTS_CN.md)
-- [实机验收与许可证审核](docs/RELEASE_CHECKS_CN.md)
+- [实机验收与第三方来源](docs/RELEASE_CHECKS_CN.md)
