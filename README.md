@@ -1,86 +1,56 @@
-# QDC — 自建 AI 电话网关 / Self-hosted AI Phone Gateway
+# QDC · Self-hosted AI phone gateway
 
-**将国内实体 SIM 卡的电话和短信能力延伸到有网络的手机。**
+[简体中文](README_CN.md) · [Try it offline](#try-it-offline) · [Compatibility](docs/ALPHA.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md)
 
-**Bring a physical SIM's voice and SMS connectivity to an IP-connected handset.**
+[![Component tests](https://github.com/qbcyt/QDC/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/qbcyt/QDC/actions/workflows/test.yml)
+[![Preview](https://img.shields.io/badge/preview-v0.1.0--alpha.1-965500)](docs/ALPHA.md)
 
-> 开发预览 / Development preview — 源码已公开，尚不是完整一键部署产品；真实硬件验收仍在进行。 Source is publicly available; full installation and hardware validation are pending.
+Keep a physical SIM in a cellular modem and route incoming calls through Asterisk to a SIP handset or a voice assistant. A caller can press **0** to request a human. QDC also handles UTF-8 SMS and offers optional router helpers for direct connectivity without a VPS.
 
-[版本更新 / Changelog](CHANGELOG.md) · 2026-12-20 开发预览版新增可选的 IPv4 STUN 备用节点确认。
+**Alpha preview.** The components have automated tests. A complete installation with a real SIM, handset and cloud voice provider still needs independent validation.
 
-[生产差异审计与 9900 启用指南](docs/PARITY_CN.md) · [历史修复](CHANGELOG.md)
+## Try it offline
 
-[Zero-VPS 路由器配套程序与部署指南](router/README.md) · 动态 DNS、IPv6 防火墙和 Wi-Fi 推送直连。
+On Linux or macOS with Python 3.11+, run from a checkout or extracted source directory. No packages, keys, modem or live phone numbers are needed.
 
-## 为什么做 QDC？
-
-部分海外版 iPhone 无法直接开通中国大陆运营商的手机 eSIM。QDC 的设计思路是把实体 SIM 卡放在自建通信设备上，通过 Asterisk 和 SIP 将电话、短信接入手机；在这个基础上增加 AI 接听与智能路由。它不是 eSIM 破解、写卡工具，也不会修改手机的运营商限制。
-
-## 技术架构 / Architecture
-
-```mermaid
-flowchart TD
-    A["实体 SIM / Cellular network"] --> B["Quectel modem + chan_quectel"]
-    B --> C["Asterisk"]
-    C --> D["FastAGI contact gate"]
-    D -->|Known contact / fallback| E["SIP client"]
-    D -->|Unknown caller| F["AudioSocket relay"]
-    F <--> G["Realtime voice bridge"]
-    G <--> H["Qwen-compatible API"]
-    F -->|DTMF 0 or fault| E
-    B --> I["SMS_BASE64"]
-    I --> J["Validation AGI"]
-    J --> K["SIP MESSAGE"]
+```sh
+python3 -B demo.py
 ```
 
-以上为目标架构；完整的 SIM、SIP 和云端服务集成仍需实机验收。AI 语音使用第三方云端时会传输通话音频，并非全程离线。
+```text
+Known caller -> human
+Unknown caller -> assistant
+Simulated assistant (local policy) -> 您好，是送件还是上门取件呢？
+Key 0 detected -> request human handoff
+Missing contacts -> human
+UTF-8 SMS -> 6 characters, 10 bytes
+```
 
-## 当前功能 / Current status
+The assistant asks whether the courier is delivering or collecting a parcel. The demo uses the local reply policy, a temporary contacts file, a synthesized keypad tone and a sample message. It never calls a model, places a call or sends an SMS.
 
-| 组件 | 公开仓库状态 |
-| --- | --- |
-| 联系人分流与异常回退 | 已移植，模拟测试通过 |
-| 实时 AI 语音与 AudioSocket | 已移植，模拟双向音频通过 |
-| 按 0 转人工与故障降级 | 中继测试通过，真实 SIP 待验收 |
-| 机主拨 9900 主动接管 | 可选单线路拨号计划，真实接管待验收 |
-| 映射健康告警与录音保留 | 可选本机检查和清理工具，默认不发送、不删除 |
-| SMS_BASE64 短信校验 | 已移植，真实 modem 到手机待验收 |
-| Bark / Telegram 通知 | 固定事件队列、可选 FastAGI 事件入口及定时消费 |
-| Quectel 与 SIPIS | Quectel GPLv2 补丁、独立构建及 SIPIS TLS 配置，实机待验收 |
-| 外呼、出站短信及 TradingView | 可选本机 AMI 接入，按本地号码白名单配置 |
-| Hermes、Gemini | 机主临时转接入口、固定类别文本备用 |
-| Debian 与恢复 | 组件安装、升级、回滚和加密配置备份 |
-| 生产组件 | 可配置 SIPIS 中继、有限硬件自愈和私有通话记录后台，待独立实机验收 |
+## How a call moves through QDC
 
-## English overview
+```mermaid
+flowchart LR
+  SIM[SIM + Quectel modem] -->|chan_quectel| PBX[Asterisk]
+  PBX -->|FastAGI| Gate{Contact check}
+  Gate -->|Known or invalid data| SIP[SIP handset]
+  Gate -->|Unknown| Relay[AudioSocket relay]
+  Relay <--> Bridge[Voice bridge]
+  Bridge <--> Cloud[Optional cloud model]
+  Relay -->|Key 0 or fallback| SIP
+  PBX -->|SMS_BASE64| SMS[SMS decoder]
+```
 
-QDC is a self-hosted cellular-to-IP telephony gateway project motivated by the eSIM compatibility limitations of some international iPhones in mainland China. A physical SIM remains in a modem; Asterisk routes calls to a SIP client or a realtime voice agent. The published preview includes portable routing, AudioSocket, SMS validation, and privacy-minimized notification components. It is not an eSIM unlock or a fully validated turnkey gateway.
+Cloud voice services receive call audio when enabled. Review consent, retention and access controls before testing. Keep recording and forwarding disabled until explicitly authorized. See [Security](SECURITY.md).
 
-Real caller data, credentials, production topology and private configurations are excluded from the public source. The project does not enable recording or external SMS-content forwarding by default. Review applicable telecom, privacy and consent requirements before deployment.
+## Build and operate
 
-## 许可证 / License
+- [Alpha installation, upgrade and compatibility](docs/ALPHA.md) covers isolated Debian staging.
+- [Hardware](docs/HARDWARE_CN.md), [SIP lab](docs/SIP_LAB_CN.md), [deployment](docs/DEPLOYMENT_CN.md) and [router helpers](router/README.md) provide detailed instructions in Chinese.
+- [Validation checklist](docs/RELEASE_CHECKS_CN.md) and [deployment differences](docs/PARITY_CN.md) distinguish build checks from hardware acceptance.
+- [Changelog](CHANGELOG.md) tracks releases. Use [synthetic reports](https://github.com/qbcyt/QDC/issues/new/choose) for reproducible issues.
 
-QDC 自编代码和文档采用 [MIT 许可证](LICENSE)。[chan_quectel 驱动补丁](third_party/chan_quectel/README.md)适用 [GPLv2](third_party/chan_quectel/LICENSE.txt)。其他第三方软件和服务遵循各自的许可条款。
+## License
 
-Original QDC code and documentation are licensed under the [MIT License](LICENSE). The chan_quectel driver patch remains under [GPLv2](third_party/chan_quectel/LICENSE.txt). Other third-party software and services retain their own terms.
-
-## Local checks
-
-Python 3.10+; run `python3 -m unittest discover -v`.
-
-## Planned architecture
-
-Cellular modem / chan_quectel → Asterisk → configurable call routing → SIP endpoint or real-time voice agent. Optional SMS, notification and recording services must be separately configured.
-
-## Privacy and deployment
-
-No production credentials, contact lists, call recordings, phone numbers, deployment backups or private network configuration are intentionally included. Do not commit live configuration or user records. Delivery handling is sample policy, not a recommended default; deployment must require explicit opt-in and never disclose verification codes without authorization.
-
-## 部署与验收 / Deployment and verification
-
-- [Debian 安装、升级及回滚](docs/DEPLOYMENT_CN.md)
-- [Quectel 硬件](docs/HARDWARE_CN.md)、[SIPIS 实验环境](docs/SIP_LAB_CN.md)及[短信路由](docs/SMS_CN.md)
-- [外呼、短信、Hermes、Gemini 与 TradingView](docs/INTEGRATIONS_CN.md)
-- [可选通知队列](docs/NOTIFY_QUEUE_CN.md)和[加密备份](docs/OPERATIONS_CN.md)
-- [SIPIS 中继、硬件自愈和通话记录后台](docs/PRODUCTION_COMPONENTS_CN.md)
-- [实机验收与第三方来源](docs/RELEASE_CHECKS_CN.md)
+Original QDC code and documentation use the [MIT License](LICENSE). The [chan_quectel patch](third_party/chan_quectel/README.md) retains [GPLv2](third_party/chan_quectel/LICENSE.txt). Third-party services and software retain their own terms.

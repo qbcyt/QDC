@@ -1,5 +1,12 @@
 # QDC 更新记录 / Changelog
 
+## v0.1.0-alpha.1 · 2026-12-27
+
+- Added a hardware-free walkthrough and regression tests for synthetic calls and SMS.
+- 新增离线演示、双语入口、贡献指南和验收路线图。保留原有部署流程。
+- Original QDC work uses MIT. The chan_quectel patch retains GPLv2.
+- [Release notes / 发布说明](docs/ALPHA.md)
+
 ## 2026-12-20 · Zero-VPS 路由器配套程序
 
 - 补齐公网 A、AAAA、动态 SIP SRV 更新，IPv6 防火墙同步及 OpenClash 推送直连。包含共享脚本、地址校验、nft 集合和 dnsmasq 配置示例。
